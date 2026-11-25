@@ -1,0 +1,217 @@
+/* ============================================
+   Feedback screen — big faces, a few taps
+   Same look as the rest of the game: black borders,
+   offset shadows, uppercase labels.
+   ============================================ */
+
+.feedback-page {
+  /* Its own scroll area, so a long page can always be scrolled on a small screen. */
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: clamp(0.5rem, 2.5vh, 1.5rem);
+  background: #1b4332;
+  background-image: radial-gradient(circle at center, #2d6a4f 0%, #081c15 100%);
+  overflow-y: auto;
+}
+
+.feedback-card {
+  width: min(100%, 560px);
+  margin: auto;
+  color: var(--ink);
+  background: var(--surface);
+  border: 4px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 8px 9px 0 rgba(0, 0, 0, 0.42);
+  overflow: hidden;
+}
+
+.feedback-header {
+  padding: 0.8rem 1rem;
+  background: var(--yellow-400);
+  border-bottom: 3px solid var(--ink);
+}
+
+.feedback-header h1 {
+  margin: 0;
+  font-size: clamp(1.4rem, 6vw, 1.9rem);
+  text-transform: uppercase;
+}
+
+.feedback-header p {
+  margin: 0.25rem 0 0;
+  font-weight: 700;
+}
+
+.feedback-body {
+  padding: 0.75rem 1rem 0.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.feedback-question {
+  margin: 0;
+  padding: 0 0 0.9rem;
+  border: 0;
+  border-bottom: 2px solid #e2e2e2;
+  min-width: 0;
+}
+
+.feedback-question:last-child {
+  border-bottom: 0;
+}
+
+.feedback-question legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+/* ---- Faces ---- */
+
+.feedback-faces {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.feedback-face {
+  display: flex;
+  justify-content: center;
+  padding: 0.3rem;
+  border: 3px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.feedback-face__art {
+  width: min(100%, 60px);
+  height: auto;
+}
+
+/* Face colours run from cool to warm, but the mouth carries the meaning. */
+.feedback-face--1 { color: #9db4c0; }
+.feedback-face--2 { color: #c2d3cd; }
+.feedback-face--3 { color: #f1e9c9; }
+.feedback-face--4 { color: #ffd97a; }
+.feedback-face--5 { color: #ffbd19; }
+
+.feedback-face:hover:not(.is-picked) {
+  transform: translateY(-2px);
+}
+
+.feedback-face.is-picked {
+  border-color: var(--ink);
+  background: #fff7dd;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.feedback-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #333;
+}
+
+/* ---- Word choices ---- */
+
+.feedback-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.feedback-choice {
+  min-height: 52px;
+  padding: 0.5rem 0.4rem;
+  border: 3px solid var(--ink);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 900;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+
+.feedback-choice.is-picked {
+  background: var(--yellow-400);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.feedback-face:focus-visible,
+.feedback-choice:focus-visible,
+.feedback-done:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ---- Footer ---- */
+
+.feedback-footer {
+  padding: 0.75rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-top: 3px solid var(--ink);
+  background: var(--surface-soft);
+}
+
+.feedback-hint,
+.feedback-error {
+  margin: 0;
+  font-weight: 700;
+}
+
+.feedback-error {
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: #fff2e7;
+}
+
+.feedback-done {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 52px;
+  padding: 0.6rem 1.6rem;
+  border: 2px solid var(--ink);
+  border-radius: 5px;
+  background: #e63946;
+  color: #fff;
+  font-size: 1.2rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  box-shadow: 4px 4px 0 var(--ink);
+  cursor: pointer;
+}
+
+.feedback-done:active:not(:disabled) {
+  transform: translate(4px, 4px);
+  box-shadow: none;
+}
+
+.feedback-done:disabled {
+  background: #bdbdbd;
+  color: #444;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+@media (max-width: 420px) {
+  .feedback-choice { font-size: 0.95rem; }
+  .feedback-question legend { font-size: 1.05rem; }
+}

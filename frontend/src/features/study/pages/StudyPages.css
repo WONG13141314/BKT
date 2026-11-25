@@ -1,0 +1,250 @@
+/* ============================================
+   Study pages — card sign-in and training round
+   Same look as the rest of the game: black borders,
+   offset shadows, uppercase labels.
+   ============================================ */
+
+/* ---- Card sign-in ---- */
+
+.study-card-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.study-card-row .code-input {
+  letter-spacing: 0.15em;
+}
+
+.study-note {
+  color: #444;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.study-signed-in {
+  margin: 0;
+  text-align: center;
+  font-size: 1.05rem;
+  color: var(--ink);
+}
+
+/* ---- Training round ---- */
+
+.training-page {
+  /* Its own scroll area, so a long page can always be scrolled on a small screen. */
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(0.5rem, 2.5vh, 1.5rem);
+  background: #1b4332;
+  background-image: radial-gradient(circle at center, #2d6a4f 0%, #081c15 100%);
+  overflow-y: auto;
+}
+
+.training-card {
+  /* As wide as a question card in the game. */
+  width: min(100%, 500px);
+  margin: auto;
+  color: var(--ink);
+  background: var(--surface);
+  border: 4px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 8px 9px 0 rgba(0, 0, 0, 0.42);
+  overflow: hidden;
+}
+
+.training-header {
+  padding: 0.8rem 1rem;
+  background: var(--yellow-400);
+  border-bottom: 3px solid var(--ink);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 0.35rem 1rem;
+}
+
+.training-header h1 {
+  margin: 0;
+  font-size: clamp(1.25rem, 5vw, 1.75rem);
+  text-transform: uppercase;
+}
+
+.training-count {
+  margin: 0;
+  font-weight: 900;
+  font-size: 0.95rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* One box for each question: filled when done, outlined while on screen. */
+.training-steps {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.training-steps li {
+  height: 10px;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  background: #fff;
+}
+
+.training-steps li.is-done {
+  background: var(--ink);
+}
+
+.training-steps li.is-now {
+  background: var(--red-500);
+}
+
+.training-body {
+  padding: clamp(0.5rem, 3vw, 1rem);
+  min-height: 260px;
+  display: flex;
+  justify-content: center;
+  container: question / inline-size;
+}
+
+.training-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-weight: 800;
+}
+
+.training-error {
+  margin: 0 1rem 1rem;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: #fff2e7;
+}
+
+.training-error p {
+  margin: 0;
+  line-height: 1.45;
+  font-weight: 600;
+}
+
+.training-next {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 48px;
+  padding: 0.6rem 1.2rem;
+  border: 2px solid var(--ink);
+  border-radius: 5px;
+  background: var(--yellow-400);
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  box-shadow: 3px 3px 0 var(--ink);
+  cursor: pointer;
+}
+
+.training-next:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+}
+
+.training-next:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ---- Finished ---- */
+
+.training-card--done {
+  width: min(100%, 520px);
+  padding: clamp(1.5rem, 6vh, 3rem) 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: center;
+}
+
+.training-card--done h1 {
+  margin: 0.25rem 0 0;
+  font-size: clamp(1.75rem, 7vw, 2.5rem);
+  text-transform: uppercase;
+}
+
+.training-card--done p {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.training-wait {
+  /* A notice, not a button: no border, no shadow. */
+  margin-top: 0.75rem !important;
+  padding: 0.5rem 1rem;
+  border-top: 3px solid var(--ink);
+  border-bottom: 3px solid var(--ink);
+  font-weight: 900 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* ---- Session page ---- */
+
+.study-game-number {
+  font-size: 0.95rem !important;
+  font-weight: 900 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.study-start {
+  align-self: center;
+  margin-top: 0.75rem;
+  min-height: 60px;
+  padding: 0.75rem 2.5rem;
+  background: #e63946;
+  color: #fff;
+  font-size: 1.5rem;
+}
+
+.study-dots {
+  display: flex;
+  gap: 0.6rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.study-dots li {
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+}
+
+.study-dots li.is-ready {
+  background: var(--yellow-400);
+}
+
+@media (max-height: 560px) {
+  .training-body { min-height: 0; }
+  .training-header { padding: 0.5rem 0.75rem; }
+}

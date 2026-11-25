@@ -1,0 +1,159 @@
+/* Researcher's page: plain and dense, in the game's black-border style. */
+
+.researcher-page {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  padding: clamp(0.75rem, 2vw, 1.5rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.researcher-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  /* Leaves room for the sound button in the corner. */
+  padding-right: 56px;
+}
+
+.researcher-header h1 { margin: 0; text-transform: uppercase; }
+
+.researcher-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.researcher-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1rem;
+  background: var(--surface);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 4px 5px 0 rgba(0, 0, 0, 0.3);
+}
+
+.researcher-panel h2 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 1.05rem;
+  text-transform: uppercase;
+}
+
+.researcher-panel p { margin: 0; }
+
+.researcher-panel label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 700;
+}
+
+.researcher-panel input,
+.researcher-panel select,
+.researcher-table select {
+  min-height: 38px;
+  padding: 0.3rem 0.5rem;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.researcher-panel input { width: 5.5rem; }
+
+.researcher-button {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 42px;
+  padding: 0.45rem 1rem;
+  border: 2px solid var(--ink);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 900;
+  text-transform: uppercase;
+  box-shadow: 3px 3px 0 var(--ink);
+  cursor: pointer;
+}
+
+.researcher-button--main { background: var(--yellow-400); }
+.researcher-button:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+
+.researcher-note {
+  margin: 0;
+  padding: 0.6rem 0.9rem;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: #e8f5e9;
+  font-weight: 700;
+}
+
+.researcher-note--error { background: #fff2e7; }
+
+.researcher-table-wrap { overflow-x: auto; }
+
+.researcher-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.researcher-table th,
+.researcher-table td {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid #cfcfcf;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.researcher-table th {
+  border-bottom: 3px solid var(--ink);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+/* ---- Printed cards ---- */
+
+.print-only { display: none; }
+
+@media print {
+  .no-print { display: none !important; }
+  .researcher-page { position: static; padding: 0; background: #fff; }
+  .print-only { display: grid; }
+
+  .researcher-cards {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6mm;
+  }
+
+  .researcher-card {
+    display: flex;
+    flex-direction: column;
+    gap: 1mm;
+    padding: 5mm;
+    border: 0.6mm solid #000;
+    border-radius: 3mm;
+    break-inside: avoid;
+    color: #000;
+  }
+
+  .researcher-card__title { font-weight: 900; text-transform: uppercase; }
+  .researcher-card__label { margin-top: 2mm; font-size: 9pt; text-transform: uppercase; }
+  .researcher-card strong { font: 900 22pt 'Courier New', Courier, monospace; letter-spacing: 0.1em; }
+  .researcher-card__group { margin-top: 2mm; font-size: 10pt; }
+}

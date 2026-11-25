@@ -5,6 +5,10 @@ import { usePlayer } from '../features/auth/PlayerContext';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 // Loaded with the app so hosting goes straight to "Creating room...".
 import { GameLobby } from '../features/game/components/GameLobby';
+import { StudyEntryPage } from '../features/study/pages/StudyEntryPage';
+import { TrainingPage } from '../features/study/pages/TrainingPage';
+import { StudySessionPage } from '../features/study/pages/StudySessionPage';
+import { ResearcherPage } from '../features/study/pages/ResearcherPage';
 
 const GamePage = lazy(() => import('../features/game/pages/GamePage')
   .then((module) => ({ default: module.GamePage })));
@@ -56,6 +60,25 @@ export function AppRouter() {
             </Suspense>
           }
         />
+        {/* Study: card sign-in, then the training round */}
+        <Route path="/study" element={<StudyEntryPage />} />
+        <Route
+          path="/study/training"
+          element={
+            <RequirePlayer>
+              <TrainingPage />
+            </RequirePlayer>
+          }
+        />
+        <Route
+          path="/study/session"
+          element={
+            <RequirePlayer>
+              <StudySessionPage />
+            </RequirePlayer>
+          }
+        />
+        <Route path="/researcher" element={<ResearcherPage />} />
         {/* Legacy entry point */}
         <Route path="/join" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
