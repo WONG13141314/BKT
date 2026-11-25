@@ -5,6 +5,8 @@
 import {
   addWithoutCarrying,
   subtractSmallerFromLarger,
+  subtractWithoutPayingBack,
+  multiplyWithoutCarrying,
   generateQuestion,
 } from '../question.generator';
 import { capDivisionDifficulty, selectChallenge } from '../bkt.selector';
@@ -29,9 +31,27 @@ describe('Misconception distractors', () => {
     expect(subtractSmallerFromLarger(78, 34)).toBe(44);
   });
 
+  it('reproduces borrowing without paying back', () => {
+    // 52 − 38 = 14. Borrowing for the ones but leaving the 5 untouched gives 24.
+    expect(subtractWithoutPayingBack(52, 38)).toBe(24);
+    // 400 − 167 = 233. Every column borrows and none pays back.
+    expect(subtractWithoutPayingBack(400, 167)).toBe(343);
+    // No borrow needed — the wrong method agrees with the right one.
+    expect(subtractWithoutPayingBack(78, 34)).toBe(44);
+  });
+
+  it('reproduces multiplying without carrying', () => {
+    // 234 × 6 = 1 404. Writing only the ones digit of 24 and 18 gives 1 284.
+    expect(multiplyWithoutCarrying(234, 6)).toBe(1284);
+    // Nothing to carry — the wrong method happens to give the right answer.
+    expect(multiplyWithoutCarrying(123, 3)).toBe(369);
+  });
+
   it.each([
     ['Addition', addWithoutCarrying] as const,
     ['Subtraction', subtractSmallerFromLarger] as const,
+    ['Subtraction', subtractWithoutPayingBack] as const,
+    ['Multiplication', multiplyWithoutCarrying] as const,
   ])('always offers the %s misconception when it applies', (skill, mistake) => {
     let applicable = 0;
     let offered = 0;
@@ -43,8 +63,12 @@ describe('Misconception distractors', () => {
       if (data.type !== 'column' || data.missingPosition !== 'answer') continue;
 
       const trap = mistake(data.topNumber, data.bottomNumber);
-      // Only meaningful when the wrong method gives a different number.
-      if (trap === data.answer || trap < 0) continue;
+      // Only meaningful when the wrong method gives a different number. A trap
+      // with another last digit is left out on purpose: the ones column alone
+      // would rule it out (see `makeAnswerOptions`).
+      if (trap === data.answer || trap <= 0 || trap % 10 !== data.answer % 10) continue;
+      // Likewise a trap that is shorter or longer than the answer.
+      if (String(trap).length !== String(data.answer).length) continue;
 
       applicable++;
       if (q.options.includes(String(trap))) offered++;
@@ -52,25 +76,6 @@ describe('Misconception distractors', () => {
 
     expect(applicable).toBeGreaterThan(0);
     // Not "sometimes" — the misconception is seeded first, so it is always there.
-    expect(offered).toBe(applicable);
-  });
-
-  it('offers a one-group-out answer for multiplication', () => {
-    let applicable = 0;
-    let offered = 0;
-
-    for (let i = 0; i < 200; i++) {
-      const q = generateQuestion('Multiplication', 1);
-      const data = q.questionData as ColumnQuestion;
-      if (data.type !== 'column' || data.missingPosition !== 'answer') continue;
-
-      applicable++;
-      // One group too few or too many — the skip-counting slip.
-      const traps = [data.answer - data.topNumber, data.answer + data.topNumber];
-      if (traps.some((v) => q.options.includes(String(v)))) offered++;
-    }
-
-    expect(applicable).toBeGreaterThan(0);
     expect(offered).toBe(applicable);
   });
 

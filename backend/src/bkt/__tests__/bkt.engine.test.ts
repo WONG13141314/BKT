@@ -65,9 +65,9 @@ describe('BKT Engine', () => {
       for (let i = 0; i < 20; i++) {
         p = updateMastery(p, false, DEFAULT_BKT_PARAMS);
       }
-      // The lowest it can go is bounded by P(T) (0.15), because the student
+      // The lowest it can go is bounded by P(T), because the student
       // always has a chance to learn from the attempt itself.
-      expect(p).toBeGreaterThanOrEqual(0.15);
+      expect(p).toBeGreaterThanOrEqual(DEFAULT_BKT_PARAMS.pT);
       expect(p).toBeLessThan(0.2);
     });
   });

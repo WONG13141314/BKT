@@ -25,10 +25,9 @@ function additionQuestion(topNumber: number, bottomNumber: number): GeneratedQue
   return {
     questionData: {
       type: 'column', operation: '+', topNumber, bottomNumber,
-      placeValues: { tens: { top: 0, bottom: 0 }, ones: { top: topNumber, bottom: bottomNumber } },
       answer: topNumber + bottomNumber,
+      regroupings: 0,
       hasRegrouping: false,
-      answerDigits: { tens: 0, ones: topNumber + bottomNumber },
       missingPosition: 'answer',
     },
     text: `${topNumber} + ${bottomNumber} = (?)`,

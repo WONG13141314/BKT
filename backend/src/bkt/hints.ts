@@ -26,8 +26,14 @@ export function buildQuestionHint(source: QuestionData, visible: PublicQuestionD
 
 // ---- Reading the visible layout ----
 
-const PLACE_NAME: Record<ColumnPlace, string> = { hundreds: 'Hundreds', tens: 'Tens', ones: 'Ones' };
-const NEXT_PLACE: Record<ColumnPlace, string> = { hundreds: 'thousands', tens: 'hundreds', ones: 'tens' };
+const PLACE_NAME: Record<ColumnPlace, string> = {
+  hundred_thousands: 'Hundred thousands', ten_thousands: 'Ten thousands', thousands: 'Thousands',
+  hundreds: 'Hundreds', tens: 'Tens', ones: 'Ones',
+};
+const NEXT_PLACE: Record<ColumnPlace, string> = {
+  hundred_thousands: 'millions', ten_thousands: 'hundred thousands', thousands: 'ten thousands',
+  hundreds: 'thousands', tens: 'hundreds', ones: 'tens',
+};
 
 function digitAt(cells: DigitCell[], column: number): number | null {
   const cell = cells[column];
@@ -68,7 +74,8 @@ function columnHint(q: PublicColumnQuestion): QuestionHint {
       highlights: [
         { row: 'top', column: ones },
         { row: 'bottom', ...(q.operation === '×' ? {} : { column: ones }) },
-        { row: 'answer', column: 0 },
+        // The work starts in the ones column, so that answer box is the one to fill first.
+        { row: 'answer', column: ones },
       ],
     };
   }
@@ -107,17 +114,22 @@ function wholeAnswerHint(q: PublicColumnQuestion): string {
   const bottom1 = digitAt(q.bottomCells, ones) ?? 0;
   const top2 = tens >= 0 ? digitAt(q.topCells, tens) : null;
   const bottom2 = tens >= 0 ? digitAt(q.bottomCells, tens) : null;
+  // The cue starts the method; longer numbers repeat it in every column.
+  const more = q.columns.length > 2 ? ' Carry on the same way, one column at a time.' : '';
 
   if (q.operation === '+') {
     const carry = top1 + bottom1 >= 10;
     const first = `Ones: ${top1} + ${bottom1}. Write the ones digit${carry ? '; it is 10 or more, so carry 1' : ''}.`;
     if (top2 === null && bottom2 === null) return first;
     if (bottom2 === null && !carry) return `${first} The tens digit ${top2} stays the same.`;
-    return `${first} Then tens: ${sum(top2, bottom2, carry ? '1 carried' : null)}.`;
+    return `${first} Then tens: ${sum(top2, bottom2, carry ? '1 carried' : null)}.${more}`;
   }
 
   if (q.operation === '-') {
     const borrow = top1 < bottom1;
+    if (borrow && top2 === 0) {
+      return `Ones: ${top1} is smaller than ${bottom1}, and the tens digit is 0. Go left to the first digit that is not 0 and borrow from there. Each 0 you pass becomes 9. Then work out ${top1 + 10} − ${bottom1}.`;
+    }
     const first = borrow
       ? `Ones: ${top1} is smaller than ${bottom1}, so borrow a ten: ${top1 + 10} − ${bottom1}.`
       : `Ones: ${top1} − ${bottom1}.`;
@@ -125,7 +137,7 @@ function wholeAnswerHint(q: PublicColumnQuestion): string {
     if (bottom2 === null && !borrow) return `${first} The tens digit ${top2} stays the same.`;
     const tensTop = borrow ? `${top2} − 1` : `${top2}`;
     const again = (top2 - (borrow ? 1 : 0)) < (bottom2 ?? 0) ? ' Too small? Borrow again from the hundreds.' : '';
-    return `${first} Then tens: ${tensTop}${bottom2 !== null ? ` − ${bottom2}` : ''}.${again}`;
+    return `${first} Then tens: ${tensTop}${bottom2 !== null ? ` − ${bottom2}` : ''}.${again || more}`;
   }
 
   const top = shownNumber(q.topCells);
@@ -136,7 +148,7 @@ function wholeAnswerHint(q: PublicColumnQuestion): string {
     const carry = Math.floor((top1 * multiplier) / 10);
     const first = `Ones: ${top1} × ${multiplier}. Write the ones digit${carry > 0 ? ` and carry ${carry}` : ''}.`;
     if (top2 === null) return first;
-    return `${first} Then tens: ${top2} × ${multiplier}${carry > 0 ? ` + ${carry} carried` : ''}.`;
+    return `${first} Then tens: ${top2} × ${multiplier}${carry > 0 ? ` + ${carry} carried` : ''}.${more}`;
   }
   const [tensDigit, onesDigit] = bottomDigits.slice(-2);
   return `Split ${bottom} into ${tensDigit * 10} + ${onesDigit}. Work out ${top} × ${onesDigit} and ${top} × ${tensDigit * 10}, then add them.`;

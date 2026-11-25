@@ -114,13 +114,13 @@ describe('BKT Question Selector', () => {
       }
     });
 
-    it('makes harder questions slower to learn and easier to slip on', () => {
+    it('changes guess and slip by tier, with one learning rate for all', () => {
       const [easy, medium, hard] = [1, 2, 3].map((d) => getAdjustedParams(d as 1 | 2 | 3));
 
-      expect(easy.pT).toBeGreaterThan(medium.pT);
-      expect(medium.pT).toBeGreaterThan(hard.pT);
-      expect(easy.pG).toBeGreaterThan(hard.pG);
-      expect(easy.pS).toBeLessThan(hard.pS);
+      // The frozen study values (plan #7).
+      expect(easy).toEqual({ pT: 0.10, pG: 0.30, pS: 0.05 });
+      expect(medium).toEqual({ pT: 0.10, pG: 0.25, pS: 0.10 });
+      expect(hard).toEqual({ pT: 0.10, pG: 0.20, pS: 0.10 });
     });
   });
 

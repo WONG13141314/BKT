@@ -1,10 +1,29 @@
 // ============================================
-// Question Generator — Universal Vertical Math & Dynamic (?) Placement
-// 4 Core Skills: Addition, Subtraction, Multiplication, Division
-// 100% Vertical Column Layout & Step-by-Step Long Division
+// Question Generator
+//
+// One shared bank for every player, inside the KSSR Year 4 standard: whole
+// numbers and basic operations within 100 000 (DSKP Mathematics Year 4, content
+// standard 1.6). Every pupil in the study (Years 4–6) has been taught it.
+//
+// A tier is set by how much written work the calculation needs, not by the
+// size of the answer alone:
+//
+//                  Easy                 Medium                    Hard
+//   Addition       3-digit, no carry    4-digit, one carry        5-digit, 2+ carries
+//   Subtraction    3-digit, no borrow   4-digit, one borrow       5-digit, 2+ borrows,
+//                                                                 some across zeros
+//   Multiplication 2–3-digit × 1-digit  3–4-digit × 1-digit,      4–5-digit × 1-digit,
+//                  (at most one carry)  with carrying             3+ carries
+//   Division       3-digit ÷ 1-digit,   4-digit ÷ 1-digit,        4–5-digit ÷ 2-digit
+//                  exact                with a remainder
+//
+// Addition, subtraction and multiplication ask for the whole answer (and, for
+// addition and subtraction, sometimes one missing digit). Division is worked
+// one step at a time on the long-division layout.
 // ============================================
 
 import {
+  ColumnPlace,
   ColumnQuestion,
   DivisionTarget,
   LongDivisionQuestion,
@@ -15,12 +34,18 @@ import {
 
 export interface GeneratedQuestion {
   questionData: ColumnQuestion | LongDivisionQuestion;
-  text: string;                 // Fallback inline text
+  text: string;                 // Server-side log text — never sent to clients
   options: string[];            // Four choices for the missing calculation value
   correctIndex: number;
   difficulty: 1 | 2 | 3;
   skillName: string;
 }
+
+/** Saved with every attempt, so answers to an earlier bank stay separable. */
+export const QUESTION_CONTENT_VERSION = 'kssr-y4-v1';
+
+/** The largest value any question may reach (Year 4 works within 100 000). */
+export const MAX_VALUE = 99_999;
 
 // ---- Random Utilities ----
 
@@ -37,15 +62,92 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
+/**
+ * Draw until `accept` passes. The fallback is a hand-checked example of the
+ * tier; it is there so a run of bad luck can never issue an off-tier question.
+ */
+function sample<T>(make: () => T, accept: (value: T) => boolean, fallback: T): T {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const value = make();
+    if (accept(value)) return value;
+  }
+  return fallback;
+}
+
+// ============================================
+// The written method, column by column
+//
+// These count the regroupings a pupil meets when working the standard
+// algorithm. They decide which tier a pair of numbers belongs to.
+// ============================================
+
+/** Digits of a whole number, ones first. */
+function digitsOf(value: number): number[] {
+  return String(value).split('').reverse().map(Number);
+}
+
+/** Columns that carry when adding `a` and `b`. */
+export function countCarries(a: number, b: number): number {
+  let carry = 0;
+  let count = 0;
+  while (a > 0 || b > 0) {
+    carry = (a % 10) + (b % 10) + carry >= 10 ? 1 : 0;
+    count += carry;
+    a = Math.floor(a / 10);
+    b = Math.floor(b / 10);
+  }
+  return count;
+}
+
+/** Columns that borrow when taking `b` from `a` (`a` must not be smaller). */
+export function countBorrows(a: number, b: number): number {
+  let borrow = 0;
+  let count = 0;
+  while (a > 0 || b > 0) {
+    borrow = (a % 10) - borrow < (b % 10) ? 1 : 0;
+    count += borrow;
+    a = Math.floor(a / 10);
+    b = Math.floor(b / 10);
+  }
+  return count;
+}
+
+/** True when a borrow has to pass through a 0 in the top number (4 003 − 1 567). */
+export function borrowsAcrossZero(a: number, b: number): boolean {
+  let borrow = 0;
+  while (a > 0 || b > 0) {
+    const top = a % 10;
+    if (top === 0 && borrow === 1) return true;
+    borrow = top - borrow < (b % 10) ? 1 : 0;
+    a = Math.floor(a / 10);
+    b = Math.floor(b / 10);
+  }
+  return false;
+}
+
+/**
+ * Columns that carry when multiplying `a` by one digit. The leading column is
+ * not counted: what is left over there is simply written down.
+ */
+export function countMultiplyCarries(a: number, digit: number): number {
+  const digits = digitsOf(a);
+  let carry = 0;
+  let count = 0;
+  for (let i = 0; i < digits.length - 1; i++) {
+    carry = Math.floor((digits[i] * digit + carry) / 10);
+    if (carry > 0) count++;
+  }
+  return count;
+}
+
 // ============================================
 // Misconception-based distractors
 //
-// Wrong options used to be `correct ± random`, so a child picking one told you
-// nothing beyond "wrong". These produce the answers a child actually arrives at
-// when they make a specific, well-documented error — forgetting to carry, taking
-// the smaller digit from the larger, slipping a place value, counting one group
-// too many. A wrong answer then identifies *which* mistake was made, which is
-// both better teaching and a richer result for the write-up.
+// A wrong option should be the answer a child actually reaches by making one
+// specific, well-documented error (Brown & Burton, 1978; Brown & VanLehn,
+// 1980): forgetting to carry, taking the smaller digit from the larger,
+// borrowing without paying back. A wrong answer then says which mistake was
+// made, not only that one was made.
 // ============================================
 
 /** Column-wise sum with every carry dropped. The classic "forgot to carry". */
@@ -81,20 +183,93 @@ export function subtractSmallerFromLarger(a: number, b: number): number {
   return result;
 }
 
-/** A digit written one column left or right of where it belongs. */
-function placeValueSlips(correct: number): number[] {
-  return [correct + 10, correct - 10, correct * 10];
+/**
+ * Borrowing a ten but never taking it off the next column. 52 − 38 becomes 24
+ * rather than 14.
+ */
+export function subtractWithoutPayingBack(a: number, b: number): number {
+  let result = 0;
+  let place = 1;
+
+  while (a > 0 || b > 0) {
+    result += (((a % 10) - (b % 10) + 10) % 10) * place;
+    a = Math.floor(a / 10);
+    b = Math.floor(b / 10);
+    place *= 10;
+  }
+
+  return result;
 }
 
 /**
- * Build options from plausible errors first, topping up with near misses only if
- * the misconceptions collide or fall out of range.
+ * Multiplying by one digit and dropping every carry: only the ones digit of
+ * each column's product is written. 234 × 6 becomes 1 284 rather than 1 404.
+ */
+export function multiplyWithoutCarrying(a: number, digit: number): number {
+  const digits = digitsOf(a);
+  const written = digits.map((d, i) =>
+    i === digits.length - 1 ? String(d * digit) : String((d * digit) % 10)
+  );
+  return Number(written.reverse().join(''));
+}
+
+/**
+ * Four options for a whole answer.
+ *
+ * Every wrong option ends in the same digit as the right one. With mixed last
+ * digits a pupil could work out the ones column only and pick the match, so
+ * the question would measure one number fact instead of the whole method.
+ * They are also as long as the right one, so a rough estimate cannot rule one
+ * out. Misconceptions come first; any gap is filled with the answer wrong by
+ * one in a single column, which is what a slipped carry or borrow produces.
+ */
+function makeAnswerOptions(
+  correct: number,
+  misconceptions: number[]
+): { options: string[]; correctIndex: number } {
+  const distractors = new Set<number>();
+  const offer = (candidate: number) => {
+    if (
+      distractors.size < 3 &&
+      Number.isInteger(candidate) &&
+      candidate > 0 &&
+      candidate !== correct &&
+      candidate % 10 === correct % 10 &&
+      String(candidate).length === String(correct).length
+    ) {
+      distractors.add(candidate);
+    }
+  };
+
+  misconceptions.forEach(offer);
+
+  const oneColumnOut: number[] = [];
+  for (let unit = 10; unit <= Math.max(10, correct); unit *= 10) {
+    oneColumnOut.push(correct + unit, correct - unit);
+  }
+  shuffle(oneColumnOut).forEach(offer);
+
+  // Very small answers have too few columns to be wrong in; widen the tens.
+  for (let step = 2; distractors.size < 3; step++) {
+    offer(correct + step * 10);
+    offer(correct - step * 10);
+  }
+
+  const allValues = shuffle([correct, ...distractors]);
+  return {
+    options: allValues.map(String),
+    correctIndex: allValues.indexOf(correct),
+  };
+}
+
+/**
+ * Four options for one value inside the long-division layout. Plausible errors
+ * first, topped up with near misses if they collide or fall below zero.
  */
 function makeOptionsFrom(
   correct: number,
   misconceptions: number[],
-  formatter: (n: number) => string = String,
-  spread?: number
+  spread: number
 ): { options: string[]; correctIndex: number } {
   const distractors = new Set<number>();
 
@@ -105,10 +280,9 @@ function makeOptionsFrom(
     }
   }
 
-  const actualSpread = spread || Math.max(3, Math.ceil(Math.abs(correct) * 0.25));
   let guard = 0;
   while (distractors.size < 3 && guard++ < 100) {
-    const offset = randInt(1, actualSpread) * (Math.random() > 0.5 ? 1 : -1);
+    const offset = randInt(1, spread) * (Math.random() > 0.5 ? 1 : -1);
     const distractor = correct + offset;
     if (distractor !== correct && distractor >= 0) distractors.add(distractor);
   }
@@ -122,7 +296,7 @@ function makeOptionsFrom(
 
   const allValues = shuffle([correct, ...distractors]);
   return {
-    options: allValues.map(formatter),
+    options: allValues.map(String),
     correctIndex: allValues.indexOf(correct),
   };
 }
@@ -140,452 +314,295 @@ function makeDigitOptions(correctDigit: number): { options: string[]; correctInd
     if (candidate >= 0 && candidate <= 9) distractors.add(candidate);
   }
 
-  while (distractors.size < 3) {
-    const d = randInt(0, 9);
-    if (d !== correctDigit) distractors.add(d);
-  }
+  // The rest come from the unused digits in a shuffled order. Drawing a random
+  // digit until a new one turns up would never end if the draws repeated.
+  const unused = shuffle(
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((d) => d !== correctDigit && !distractors.has(d))
+  );
+  while (distractors.size < 3) distractors.add(unused.pop()!);
 
-  const allValues = shuffle([correctDigit, ...[...distractors].slice(0, 3)]);
+  const allValues = shuffle([correctDigit, ...distractors]);
   return {
     options: allValues.map(String),
     correctIndex: allValues.indexOf(correctDigit),
   };
 }
 
-/** Possibly convert a full-operand ? into a single-digit ? with ~50% probability.
- *  Returns updated values for missingPosition, missingDigitPlace, missingDigitRow, targetAnswer, isDigitTarget, and text. */
-function maybeSingleDigitMissing(
-  operand: number,
-  missingPosition: 'top_operand' | 'bottom_operand',
-  otherOperand: number,
-  answer: number,
-  operation: '+' | '-' | '×'
-): {
-  missingPosition: 'top_operand' | 'bottom_operand' | 'internal_digit';
-  missingDigitPlace?: 'tens' | 'ones';
-  missingDigitRow?: 'top' | 'bottom';
-  targetAnswer: number;
-  isDigitTarget: boolean;
-  text: string;
-} {
-  // Only convert if operand is >= 10 (has both tens and ones digit)
-  if (operand < 10 || Math.random() > 0.5) {
-    // Keep as full-operand ?
-    const opSymbol = operation === '×' ? '×' : operation;
-    const text = missingPosition === 'top_operand'
-      ? `(?) ${opSymbol} ${otherOperand} = ${answer}`
-      : `${otherOperand} ${opSymbol} (?) = ${answer}`;
-    return { missingPosition, targetAnswer: operand, isDigitTarget: false, text };
+// ============================================
+// Column questions (+, −, ×)
+// ============================================
+
+/** Place names, ones first, matching `digitsOf`. */
+const PLACES: ColumnPlace[] = [
+  'ones', 'tens', 'hundreds', 'thousands', 'ten_thousands', 'hundred_thousands',
+];
+
+/**
+ * How often addition and subtraction hide one digit instead of the answer.
+ * The whole answer stays the main format; a missing digit adds variety and
+ * makes the pupil reason about the carry or borrow in one column.
+ */
+const MISSING_DIGIT_SHARE = 0.25;
+
+interface ColumnSpec {
+  skillName: string;
+  operation: '+' | '-' | '×';
+  top: number;
+  bottom: number;
+  difficulty: 1 | 2 | 3;
+  regroupings: number;
+  /** Wrong answers from known errors, most typical first. */
+  misconceptions: number[];
+  /** Whether this question may hide one digit instead of the answer. */
+  mayHideDigit: boolean;
+}
+
+function buildColumnQuestion(spec: ColumnSpec): GeneratedQuestion {
+  const { skillName, operation, top, bottom, difficulty, regroupings } = spec;
+  const answer =
+    operation === '+' ? top + bottom
+    : operation === '-' ? top - bottom
+    : top * bottom;
+
+  const base = {
+    type: 'column' as const,
+    operation,
+    topNumber: top,
+    bottomNumber: bottom,
+    answer,
+    regroupings,
+    hasRegrouping: regroupings > 0,
+  };
+
+  if (spec.mayHideDigit && Math.random() < MISSING_DIGIT_SHARE) {
+    const row: 'top' | 'bottom' = Math.random() < 0.5 ? 'top' : 'bottom';
+    const digits = digitsOf(row === 'top' ? top : bottom);
+    // Above the easy tier the ones column is skipped: it never receives a
+    // carry or a borrow, so it would not test regrouping.
+    const lowest = difficulty === 1 || digits.length === 1 ? 0 : 1;
+    const column = randInt(lowest, digits.length - 1);
+    const shown = (value: number, hide: boolean) => {
+      const text = String(value).split('');
+      if (hide) text[text.length - 1 - column] = '?';
+      return text.join('');
+    };
+
+    return {
+      questionData: {
+        ...base,
+        missingPosition: 'internal_digit',
+        missingDigitPlace: PLACES[column],
+        missingDigitRow: row,
+      },
+      text: `${shown(top, row === 'top')} ${operation} ${shown(bottom, row === 'bottom')} = ${answer}`,
+      ...makeDigitOptions(digits[column]),
+      difficulty,
+      skillName,
+    };
   }
-
-  // Convert to single-digit ?
-  const digitPlace: 'tens' | 'ones' = Math.random() > 0.5 ? 'tens' : 'ones';
-  const digitRow: 'top' | 'bottom' = missingPosition === 'top_operand' ? 'top' : 'bottom';
-  const targetDigit = digitPlace === 'tens' ? Math.floor(operand / 10) % 10 : operand % 10;
-  const opSymbol = operation === '×' ? '×' : operation;
-
-  // Build display text showing the partially-hidden operand
-  let partialStr: string;
-  if (digitPlace === 'tens') {
-    partialStr = `(?)${operand % 10}`;
-  } else {
-    partialStr = `${Math.floor(operand / 10)}(?)`;
-  }
-
-  const text = missingPosition === 'top_operand'
-    ? `${partialStr} ${opSymbol} ${otherOperand} = ${answer}`
-    : `${otherOperand} ${opSymbol} ${partialStr} = ${answer}`;
 
   return {
-    missingPosition: 'internal_digit',
-    missingDigitPlace: digitPlace,
-    missingDigitRow: digitRow,
-    targetAnswer: targetDigit,
-    isDigitTarget: true,
-    text,
+    questionData: { ...base, missingPosition: 'answer' },
+    text: `${top} ${operation} ${bottom} = (?)`,
+    ...makeAnswerOptions(answer, spec.misconceptions),
+    difficulty,
+    skillName,
   };
 }
 
-// ---- Column Question Builder ----
+type Pair = [number, number];
 
-function buildColumnData(
-  a: number,
-  b: number,
-  operation: '+' | '-' | '×',
-  missingPosition: 'answer' | 'top_operand' | 'bottom_operand' | 'internal_digit',
-  missingDigitPlace?: 'hundreds' | 'tens' | 'ones',
-  missingDigitRow?: 'top' | 'bottom'
-): ColumnQuestion {
-  let answer: number;
-  if (operation === '+') answer = a + b;
-  else if (operation === '-') answer = a - b;
-  else answer = a * b;
-
-  let hasRegrouping: boolean;
-  if (operation === '+') {
-    hasRegrouping = (a % 10) + (b % 10) >= 10;
-  } else if (operation === '-') {
-    hasRegrouping = (a % 10) < (b % 10);
-  } else {
-    hasRegrouping = (a % 10) * (b % 10) >= 10;
-  }
-
-  const result: ColumnQuestion = {
-    type: 'column',
-    operation,
-    topNumber: a,
-    bottomNumber: b,
-    placeValues: {
-      tens: { top: Math.floor(a / 10) % 10, bottom: Math.floor(b / 10) % 10 },
-      ones: { top: a % 10, bottom: b % 10 },
-    },
-    answer,
-    hasRegrouping,
-    answerDigits: {
-      tens: Math.floor(answer / 10) % 10,
-      ones: answer % 10,
-    },
-    missingPosition,
-    missingDigitPlace,
-    missingDigitRow: missingDigitRow || (missingPosition === 'internal_digit' ? 'top' : undefined),
-  };
-
-  if (a >= 100 || b >= 100 || answer >= 100) {
-    result.placeValues.hundreds = {
-      top: a >= 100 ? Math.floor(a / 100) : null,
-      bottom: b >= 100 ? Math.floor(b / 100) : null,
-    };
-    result.answerDigits.hundreds = answer >= 100 ? Math.floor(answer / 100) : 0;
-  }
-
-  return result;
-}
-
-// ============================================
-// 1. ADDITION — Vertical Column with Dynamic (?)
-// ============================================
+// ---- 1. Addition ----
 
 function generateAddition(difficulty: 1 | 2 | 3): GeneratedQuestion {
-  let a: number, b: number;
-  let missingPosition: 'answer' | 'top_operand' | 'bottom_operand' | 'internal_digit';
-  let missingDigitPlace: 'hundreds' | 'tens' | 'ones' | undefined;
-  let missingDigitRow: 'top' | 'bottom' | undefined;
-  let targetAnswer: number;
-  let text: string;
-  let isDigitTarget = false;
+  let pair: Pair;
 
   switch (difficulty) {
-    case 1: {
-      // Easy: Missing final sum digit (24 + 15 = ?)
-      a = randInt(10, 45);
-      const maxOnes = 9 - (a % 10);
-      b = randInt(1, Math.max(1, Math.min(maxOnes, 35)));
-      missingPosition = 'answer';
-      targetAnswer = a + b;
-      text = `${a} + ${b} = (?)`;
+    case 1:
+      // Two 3-digit numbers, no carrying, 3-digit sum.
+      pair = sample<Pair>(
+        () => [randInt(100, 899), randInt(100, 899)],
+        ([a, b]) => countCarries(a, b) === 0 && a + b <= 999,
+        [342, 156]
+      );
       break;
-    }
-    case 2: {
-      // Medium: Missing top/bottom operand or internal digit (e.g. 2? + 11 = 33 or ? + 15 = 39)
-      const choice = randInt(1, 3);
-      if (choice === 1) {
-        a = randInt(12, 50);
-        b = randInt(5, 40);
-        const converted = maybeSingleDigitMissing(b, 'bottom_operand', a, a + b, '+');
-        missingPosition = converted.missingPosition;
-        missingDigitPlace = converted.missingDigitPlace;
-        if (converted.missingDigitRow) missingDigitRow = converted.missingDigitRow;
-        targetAnswer = converted.targetAnswer;
-        isDigitTarget = converted.isDigitTarget;
-        text = converted.text;
-      } else if (choice === 2) {
-        a = randInt(12, 50);
-        b = randInt(5, 40);
-        const converted = maybeSingleDigitMissing(a, 'top_operand', b, a + b, '+');
-        missingPosition = converted.missingPosition;
-        missingDigitPlace = converted.missingDigitPlace;
-        if (converted.missingDigitRow) missingDigitRow = converted.missingDigitRow;
-        targetAnswer = converted.targetAnswer;
-        isDigitTarget = converted.isDigitTarget;
-        text = converted.text;
-      } else {
-        a = randInt(20, 75);
-        b = randInt(10, 20);
-        missingPosition = 'internal_digit';
-        missingDigitPlace = 'ones';
-        targetAnswer = a % 10;
-        isDigitTarget = true;
-        text = `${Math.floor(a / 10)}(?) + ${b} = ${a + b}`;
-      }
+    case 2:
+      // Two 4-digit numbers, exactly one carry, 4-digit sum.
+      pair = sample<Pair>(
+        () => [randInt(1000, 8999), randInt(1000, 8999)],
+        ([a, b]) => countCarries(a, b) === 1 && a + b <= 9999,
+        [3476, 2318]
+      );
       break;
-    }
-    case 3: {
-      // Hard: Multi-digit column with regrouping & missing operand or digit
-      // Regrouping is forced below, so this is the only tier where the whole
-      // sum can be asked with a carry in it — which is what makes the
-      // forgot-to-carry distractor reachable.
-      const choice = randInt(1, 3);
-      a = randInt(25, 85);
-      b = randInt(15, 95 - a);
-      if ((a % 10) + (b % 10) < 10) {
-        b = b - (b % 10) + randInt(10 - (a % 10), 9);
-      }
-      if (choice === 3) {
-        missingPosition = 'answer';
-        targetAnswer = a + b;
-        text = `${a} + ${b} = (?)`;
-      } else if (choice === 1) {
-        const converted = maybeSingleDigitMissing(a, 'top_operand', b, a + b, '+');
-        missingPosition = converted.missingPosition;
-        missingDigitPlace = converted.missingDigitPlace;
-        if (converted.missingDigitRow) missingDigitRow = converted.missingDigitRow;
-        targetAnswer = converted.targetAnswer;
-        isDigitTarget = converted.isDigitTarget;
-        text = converted.text;
-      } else {
-        missingPosition = 'internal_digit';
-        missingDigitPlace = Math.random() > 0.5 ? 'tens' : 'ones';
-        targetAnswer = missingDigitPlace === 'tens' ? Math.floor(a / 10) % 10 : a % 10;
-        isDigitTarget = true;
-        text = `Find missing digit in ${a} + ${b} = ${a + b}`;
-      }
-      break;
-    }
     default:
-      a = 12; b = 5; missingPosition = 'answer'; targetAnswer = 17; text = '12 + 5 = (?)';
+      // A 5-digit number plus a 4- or 5-digit number, at least two carries.
+      pair = sample<Pair>(
+        () => {
+          const a = randInt(10_000, 89_999);
+          return [a, randInt(1000, MAX_VALUE - a)];
+        },
+        ([a, b]) => countCarries(a, b) >= 2,
+        [47_586, 25_847]
+      );
   }
 
-  const columnData = buildColumnData(a, b, '+', missingPosition, missingDigitPlace, missingDigitRow);
-  // A dropped carry is a plausible addition error, so it leads the distractors.
-  const additionErrors =
-    missingPosition === 'answer'
-      ? [addWithoutCarrying(a, b), ...placeValueSlips(targetAnswer)]
-      : placeValueSlips(targetAnswer);
-
-  const { options, correctIndex } = isDigitTarget
-    ? makeDigitOptions(targetAnswer)
-    : makeOptionsFrom(targetAnswer, additionErrors, String, Math.max(4, Math.ceil(targetAnswer * 0.25)));
-
-  return {
-    questionData: columnData,
-    text,
-    options,
-    correctIndex,
-    difficulty,
+  const [top, bottom] = pair;
+  return buildColumnQuestion({
     skillName: 'Addition',
-  };
+    operation: '+',
+    top,
+    bottom,
+    difficulty,
+    regroupings: countCarries(top, bottom),
+    misconceptions: [addWithoutCarrying(top, bottom)],
+    mayHideDigit: true,
+  });
 }
 
-// ============================================
-// 2. SUBTRACTION — Vertical Column with Dynamic (?)
-// ============================================
+// ---- 2. Subtraction ----
+
+/** A 5-digit number with zeros in the hundreds and tens, such as 40 003 or 47 005. */
+function numberWithZeros(): number {
+  const thousands = Math.random() < 0.5 ? 0 : randInt(1, 9);
+  return randInt(2, 9) * 10_000 + thousands * 1000 + randInt(0, 9);
+}
 
 function generateSubtraction(difficulty: 1 | 2 | 3): GeneratedQuestion {
-  let a: number, b: number;
-  let missingPosition: 'answer' | 'top_operand' | 'bottom_operand' | 'internal_digit';
-  let missingDigitPlace: 'hundreds' | 'tens' | 'ones' | undefined;
-  let missingDigitRow: 'top' | 'bottom' | undefined;
-  let targetAnswer: number;
-  let text: string;
-  let isDigitTarget = false;
+  let pair: Pair;
 
   switch (difficulty) {
-    case 1: {
-      // Easy: Missing difference
-      a = randInt(20, 50);
-      b = randInt(1, a % 10 > 0 ? a % 10 : 9);
-      missingPosition = 'answer';
-      targetAnswer = a - b;
-      text = `${a} - ${b} = (?)`;
+    case 1:
+      // Two 3-digit numbers, no borrowing, 3-digit difference.
+      pair = sample<Pair>(
+        () => {
+          const a = randInt(200, 999);
+          return [a, randInt(100, a - 100)];
+        },
+        ([a, b]) => countBorrows(a, b) === 0,
+        [786, 342]
+      );
       break;
-    }
-    case 2: {
-      // Medium: Missing top operand (? - 15 = 24), bottom operand (39 - ? = 24), or internal digit
-      const choice = randInt(1, 3);
-      if (choice === 1) {
-        a = randInt(30, 75);
-        b = randInt(10, a - 10);
-        const converted = maybeSingleDigitMissing(b, 'bottom_operand', a, a - b, '-');
-        missingPosition = converted.missingPosition;
-        missingDigitPlace = converted.missingDigitPlace;
-        if (converted.missingDigitRow) missingDigitRow = converted.missingDigitRow;
-        targetAnswer = converted.targetAnswer;
-        isDigitTarget = converted.isDigitTarget;
-        text = converted.text;
-      } else if (choice === 2) {
-        a = randInt(30, 75);
-        b = randInt(10, a - 10);
-        const converted = maybeSingleDigitMissing(a, 'top_operand', b, a - b, '-');
-        missingPosition = converted.missingPosition;
-        missingDigitPlace = converted.missingDigitPlace;
-        if (converted.missingDigitRow) missingDigitRow = converted.missingDigitRow;
-        targetAnswer = converted.targetAnswer;
-        isDigitTarget = converted.isDigitTarget;
-        text = converted.text;
-      } else {
-        a = randInt(30, 75);
-        b = randInt(10, 20);
-        missingPosition = 'internal_digit';
-        missingDigitPlace = 'ones';
-        targetAnswer = a % 10;
-        isDigitTarget = true;
-        text = `${Math.floor(a / 10)}(?) - ${b} = ${a - b}`;
-      }
+    case 2:
+      // Two 4-digit numbers, exactly one borrow.
+      pair = sample<Pair>(
+        () => {
+          const a = randInt(2000, 9999);
+          return [a, randInt(1000, a - 1000)];
+        },
+        ([a, b]) => countBorrows(a, b) === 1,
+        [5273, 2148]
+      );
       break;
-    }
-    case 3: {
-      // Hard: With borrowing, missing operand or digit
-      a = randInt(40, 99);
-      b = randInt(15, a - 5);
-      if ((a % 10) >= (b % 10) && (a % 10) < 9) {
-        b = b - (b % 10) + randInt(a % 10 + 1, 9);
-        if (b >= a) b = a - 1;
-      }
-      // Borrowing is forced above, so asking for the whole difference here is
-      // what makes the smaller-from-larger distractor reachable.
-      const choice = randInt(1, 3);
-      if (choice === 3) {
-        missingPosition = 'answer';
-        targetAnswer = a - b;
-        text = `${a} - ${b} = (?)`;
-      } else if (choice === 1) {
-        const converted = maybeSingleDigitMissing(a, 'top_operand', b, a - b, '-');
-        missingPosition = converted.missingPosition;
-        missingDigitPlace = converted.missingDigitPlace;
-        if (converted.missingDigitRow) missingDigitRow = converted.missingDigitRow;
-        targetAnswer = converted.targetAnswer;
-        isDigitTarget = converted.isDigitTarget;
-        text = converted.text;
-      } else {
-        missingPosition = 'internal_digit';
-        missingDigitPlace = Math.random() > 0.5 ? 'tens' : 'ones';
-        missingDigitRow = 'bottom';
-        targetAnswer = missingDigitPlace === 'tens' ? Math.floor(b / 10) % 10 : b % 10;
-        isDigitTarget = true;
-        text = `Find missing digit in ${a} - ${b} = ${a - b}`;
-      }
-      break;
-    }
     default:
-      a = 25; b = 10; missingPosition = 'answer'; targetAnswer = 15; text = '25 - 10 = (?)';
+      // A 5-digit number minus a 4- or 5-digit number, at least two borrows.
+      // About a third borrow across zeros, the hardest case of the method.
+      if (Math.random() < 0.35) {
+        pair = sample<Pair>(
+          () => {
+            const a = numberWithZeros();
+            return [a, randInt(1000, a - 1000)];
+          },
+          ([a, b]) => borrowsAcrossZero(a, b) && countBorrows(a, b) >= 2,
+          [40_003, 12_567]
+        );
+      } else {
+        pair = sample<Pair>(
+          () => {
+            const a = randInt(20_000, MAX_VALUE);
+            return [a, randInt(1000, a - 1000)];
+          },
+          ([a, b]) => countBorrows(a, b) >= 2,
+          [52_314, 17_658]
+        );
+      }
   }
 
-  const columnData = buildColumnData(a, b, '-', missingPosition, missingDigitPlace, missingDigitRow);
-  // Taking the smaller digit from the larger instead of borrowing.
-  const subtractionErrors =
-    missingPosition === 'answer'
-      ? [subtractSmallerFromLarger(a, b), ...placeValueSlips(targetAnswer)]
-      : placeValueSlips(targetAnswer);
-
-  const { options, correctIndex } = isDigitTarget
-    ? makeDigitOptions(targetAnswer)
-    : makeOptionsFrom(targetAnswer, subtractionErrors, String, Math.max(4, Math.ceil(targetAnswer * 0.25)));
-
-  return {
-    questionData: columnData,
-    text,
-    options,
-    correctIndex,
-    difficulty,
+  const [top, bottom] = pair;
+  return buildColumnQuestion({
     skillName: 'Subtraction',
-  };
+    operation: '-',
+    top,
+    bottom,
+    difficulty,
+    regroupings: countBorrows(top, bottom),
+    misconceptions: [
+      subtractSmallerFromLarger(top, bottom),
+      subtractWithoutPayingBack(top, bottom),
+    ],
+    mayHideDigit: true,
+  });
 }
 
-// ============================================
-// 3. MULTIPLICATION — Vertical Column with Dynamic (?)
-// ============================================
+// ---- 3. Multiplication ----
+//
+// Always by one digit, and always the whole product. Multiplying by a 2-digit
+// number is also Year 4 content, but its full written working takes far longer
+// than a question's time limit allows.
 
 function generateMultiplication(difficulty: 1 | 2 | 3): GeneratedQuestion {
-  let a: number, b: number;
-  let missingPosition: 'answer' | 'top_operand' | 'bottom_operand' | 'internal_digit';
-  let missingDigitPlace: 'hundreds' | 'tens' | 'ones' | undefined;
-  let missingDigitRow: 'top' | 'bottom' | undefined;
-  let targetAnswer: number;
-  let text: string;
-  let isDigitTarget = false;
+  let pair: Pair;
 
   switch (difficulty) {
-    case 1: {
-      // Easy: Single-digit or simple vertical multiplication missing product (12 x 3 = ?)
-      a = randInt(10, 25);
-      b = randInt(2, 4);
-      missingPosition = 'answer';
-      targetAnswer = a * b;
-      text = `${a} × ${b} = (?)`;
+    case 1:
+      // 2- or 3-digit × 2–5, at most one carry.
+      pair = sample<Pair>(
+        () => [randInt(11, 499), randInt(2, 5)],
+        ([a, b]) => a % 10 !== 0 && countMultiplyCarries(a, b) <= 1,
+        [123, 3]
+      );
       break;
-    }
-    case 2: {
-      // Medium: Missing multiplier (14 x ? = 42), missing multiplicand (? x 3 = 36), or internal digit
-      const choice = randInt(1, 3);
-      if (choice === 1) {
-        a = randInt(11, 25);
-        b = randInt(2, 5);
-        // bottom_operand is single-digit (2-5), so no conversion needed — keep as full ?
-        missingPosition = 'bottom_operand';
-        targetAnswer = b;
-        text = `${a} × (?) = ${a * b}`;
-      } else if (choice === 2) {
-        a = randInt(11, 25);
-        b = randInt(2, 5);
-        const converted = maybeSingleDigitMissing(a, 'top_operand', b, a * b, '×');
-        missingPosition = converted.missingPosition;
-        missingDigitPlace = converted.missingDigitPlace;
-        if (converted.missingDigitRow) missingDigitRow = converted.missingDigitRow;
-        targetAnswer = converted.targetAnswer;
-        isDigitTarget = converted.isDigitTarget;
-        text = converted.text;
-      } else {
-        a = randInt(12, 30);
-        b = randInt(2, 4);
-        missingPosition = 'internal_digit';
-        missingDigitPlace = 'ones';
-        missingDigitRow = 'top';
-        targetAnswer = a % 10;
-        isDigitTarget = true;
-        text = `${Math.floor(a / 10)}(?) × ${b} = ${a * b}`;
-      }
+    case 2:
+      // 3-digit × 3–9 with two carries, or 4-digit × 2–5 with one or two.
+      pair = Math.random() < 0.6
+        ? sample<Pair>(
+          () => [randInt(200, 999), randInt(3, 9)],
+          ([a, b]) => countMultiplyCarries(a, b) === 2,
+          [347, 6]
+        )
+        : sample<Pair>(
+          () => [randInt(1000, 9999), randInt(2, 5)],
+          ([a, b]) => [1, 2].includes(countMultiplyCarries(a, b)),
+          [2416, 3]
+        );
       break;
-    }
-    case 3: {
-      // Hard: Missing multiplicand or multiplicand digit in vertical multiplication
-      a = randInt(15, 35);
-      b = randInt(3, 6);
-      const converted = maybeSingleDigitMissing(a, 'top_operand', b, a * b, '×');
-      missingPosition = converted.missingPosition;
-      missingDigitPlace = converted.missingDigitPlace;
-      if (converted.missingDigitRow) missingDigitRow = converted.missingDigitRow;
-      targetAnswer = converted.targetAnswer;
-      isDigitTarget = converted.isDigitTarget;
-      text = converted.text;
-      break;
-    }
     default:
-      a = 12; b = 3; missingPosition = 'answer'; targetAnswer = 36; text = '12 × 3 = (?)';
+      // 4-digit × 6–9 or 5-digit × 4–9, at least three carries, within 100 000.
+      pair = Math.random() < 0.5
+        ? sample<Pair>(
+          () => [randInt(2000, 9999), randInt(6, 9)],
+          ([a, b]) => countMultiplyCarries(a, b) >= 3,
+          [4786, 7]
+        )
+        : sample<Pair>(
+          () => {
+            const b = randInt(4, 9);
+            return [randInt(10_000, Math.floor(MAX_VALUE / b)), b];
+          },
+          ([a, b]) => countMultiplyCarries(a, b) >= 3,
+          [13_687, 6]
+        );
   }
 
-  const columnData = buildColumnData(a, b, '×', missingPosition, missingDigitPlace, missingDigitRow);
-  // Counting one group too many or too few — the classic skip-counting slip.
-  const multiplicationErrors =
-    missingPosition === 'answer'
-      ? [targetAnswer - a, targetAnswer + a, ...placeValueSlips(targetAnswer)]
-      : placeValueSlips(targetAnswer);
-
-  const { options, correctIndex } = isDigitTarget
-    ? makeDigitOptions(targetAnswer)
-    : makeOptionsFrom(targetAnswer, multiplicationErrors, String, Math.max(4, Math.ceil(targetAnswer * 0.25)));
-
-  return {
-    questionData: columnData,
-    text,
-    options,
-    correctIndex,
-    difficulty,
+  const [top, bottom] = pair;
+  return buildColumnQuestion({
     skillName: 'Multiplication',
-  };
+    operation: '×',
+    top,
+    bottom,
+    difficulty,
+    regroupings: countMultiplyCarries(top, bottom),
+    misconceptions: [multiplyWithoutCarrying(top, bottom)],
+    mayHideDigit: false,
+  });
 }
 
 // ============================================
-// 4. DIVISION — Step-by-Step Long Division format
+// 4. Division — one step of the long-division layout
+//
+// A whole long division takes a pupil several minutes, so each question asks
+// for one step and shows the work before it. What makes a tier harder is the
+// divisor: small times tables, then the larger ones with a remainder, then a
+// 2-digit divisor, where each step needs an estimate and a 2-digit product.
 // ============================================
 
 /** Walk the long-division algorithm one dividend column at a time. */
@@ -623,81 +640,85 @@ function solvableStepIndices(steps: LongDivisionStep[]): number[] {
 
 function generateDivision(difficulty: 1 | 2 | 3): GeneratedQuestion {
   let divisor: number;
-  let quotient: number;
   let dividend: number;
 
   switch (difficulty) {
-    case 1:
-      // Easy: two-digit quotient, divides exactly.
+    case 1: {
+      // 3-digit ÷ 2–5, divides exactly.
       divisor = randInt(2, 5);
-      quotient = randInt(11, 49);
-      dividend = divisor * quotient;
+      dividend = divisor * randInt(Math.ceil(100 / divisor), Math.floor(999 / divisor));
       break;
-    case 2:
-      // Medium: three-digit quotient, divides exactly.
-      divisor = randInt(2, 4);
-      quotient = randInt(101, 249);
-      dividend = divisor * quotient;
-      break;
-    case 3:
-      // Hard: leaves a remainder.
-      divisor = randInt(3, 7);
-      quotient = randInt(12, 89);
+    }
+    case 2: {
+      // 4-digit ÷ 4–9, leaves a remainder.
+      divisor = randInt(4, 9);
+      const quotient = randInt(Math.ceil(1000 / divisor), Math.floor(9999 / divisor) - 1);
       dividend = divisor * quotient + randInt(1, divisor - 1);
-      quotient = Math.floor(dividend / divisor);
       break;
-    default:
-      divisor = 3;
-      quotient = 113;
-      dividend = 339;
+    }
+    default: {
+      // 4- or 5-digit ÷ a 2-digit number that is not a multiple of ten.
+      divisor = sample(() => randInt(12, 99), (d) => d % 10 !== 0, 37);
+      dividend = randInt(1000, MAX_VALUE);
+    }
   }
 
-  const steps = buildDivisionSteps(dividend, divisor);
+  const quotient = Math.floor(dividend / divisor);
   const remainder = dividend % divisor;
-  const solvable = solvableStepIndices(steps);
+  const steps = buildDivisionSteps(dividend, divisor);
+  const worked = solvableStepIndices(steps);
   const lastStep = steps.length - 1;
 
-  // Choose what the player supplies. `brought_down_digit` used to be an option
-  // but the answer is printed in the dividend right above it, so it tested
-  // nothing — `product` replaces it and exercises multiplication inside division.
-  const candidates: DivisionTarget[] = [];
-  if (difficulty === 1) {
-    candidates.push('quotient_digit');
-  } else if (difficulty === 2) {
-    candidates.push('quotient_digit', 'product');
-  } else {
-    candidates.push('subtraction_result', 'product');
-    if (remainder > 0) candidates.push('remainder');
-  }
-  const missingTarget = candidates[randInt(0, candidates.length - 1)];
-
-  // `quotient_digit` and `remainder` are pinned to the final step; the others
-  // pick any step whose work is actually written down.
-  let missingStepIndex: number;
-  if (missingTarget === 'quotient_digit' || missingTarget === 'remainder') {
-    missingStepIndex = lastStep;
-  } else {
-    missingStepIndex = solvable[randInt(0, solvable.length - 1)];
+  // What may be asked, and at which steps. A product is asked only where the
+  // quotient digit is 2 or more, and a subtraction only where something is
+  // taken away: otherwise the answer is already printed on the screen.
+  const stepsFor: Partial<Record<DivisionTarget, number[]>> = {
+    quotient_digit: worked,
+    product: worked.filter((i) => steps[i].quotientDigit >= 2),
+  };
+  if (difficulty > 1) {
+    stepsFor.subtraction_result = worked.filter((i) => steps[i].quotientDigit >= 1);
+    if (remainder > 0 && steps[lastStep].quotientDigit >= 1) stepsFor.remainder = [lastStep];
   }
 
+  const targets = (Object.keys(stepsFor) as DivisionTarget[]).filter(
+    (target) => (stepsFor[target] ?? []).length > 0
+  );
+  const missingTarget = targets[randInt(0, targets.length - 1)];
+  const candidateSteps = stepsFor[missingTarget]!;
+  const missingStepIndex = candidateSteps[randInt(0, candidateSteps.length - 1)];
   const step = steps[missingStepIndex];
-  let targetAnswer: number;
-  let isDigitTarget = false;
 
+  let choices: { options: string[]; correctIndex: number };
   switch (missingTarget) {
     case 'quotient_digit':
-      targetAnswer = step.quotientDigit;
-      isDigitTarget = true;
+      choices = makeDigitOptions(step.quotientDigit);
       break;
     case 'product':
-      targetAnswer = step.product;
+      // One group too few or too many, then a dropped carry.
+      choices = makeOptionsFrom(step.product, [
+        step.product - divisor,
+        step.product + divisor,
+        multiplyWithoutCarrying(divisor, step.quotientDigit),
+        step.product + 10,
+      ], 3);
       break;
     case 'subtraction_result':
-      targetAnswer = step.subtractionResult;
+      choices = makeOptionsFrom(step.subtractionResult, [
+        subtractSmallerFromLarger(step.product + step.subtractionResult, step.product),
+        step.subtractionResult + 10,
+        step.subtractionResult + 1,
+        step.subtractionResult - 1,
+      ], 3);
       break;
-    case 'remainder':
-      targetAnswer = remainder;
-      break;
+    default:
+      // Mistaking the last quotient digit for the remainder, or being one out.
+      choices = makeOptionsFrom(remainder, [
+        step.quotientDigit,
+        remainder + 1,
+        remainder - 1,
+        divisor - remainder,
+      ], 3);
   }
 
   const questionData: LongDivisionQuestion = {
@@ -711,23 +732,10 @@ function generateDivision(difficulty: 1 | 2 | 3): GeneratedQuestion {
     missingStepIndex,
   };
 
-  // One group too many or too few, and mistaking the remainder for the quotient.
-  const divisionErrors = [
-    targetAnswer - 1,
-    targetAnswer + 1,
-    targetAnswer + divisor,
-    Math.abs(targetAnswer - divisor),
-  ];
-
-  const { options, correctIndex } = isDigitTarget
-    ? makeDigitOptions(targetAnswer)
-    : makeOptionsFrom(targetAnswer, divisionErrors, String, 3);
-
   return {
     questionData,
     text: `${dividend} ÷ ${divisor} — supply the ${missingTarget.replace(/_/g, ' ')}`,
-    options,
-    correctIndex,
+    ...choices,
     difficulty,
     skillName: 'Division',
   };

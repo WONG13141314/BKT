@@ -86,21 +86,51 @@ describe('one visual question-specific hint', () => {
             }
           }
           const changed = source.type === 'column'
-            ? { ...source, topNumber: 987654, bottomNumber: 876543, answer: 123456, answerDigits: { tens: 9, ones: 9 } }
+            ? { ...source, topNumber: 987654, bottomNumber: 876543, answer: 123456, regroupings: 9 }
             : { ...source, divisor: 999, dividend: 987654, quotient: 123456, remainder: 654321,
               steps: source.steps.map((step) => ({ ...step, quotientDigit: 9, product: 888888, subtractionResult: 777777 })) };
           expect(buildQuestionHint(changed, visible)).toEqual(hint);
         }
       }
     }
-    expect(targets).toEqual(new Set(['answer', 'top_operand', 'bottom_operand', 'internal_digit',
+    expect(targets).toEqual(new Set(['answer', 'internal_digit',
       'quotient_digit', 'product', 'subtraction_result', 'remainder']));
+  });
+
+  it('starts a long calculation in the ones column and says to carry on', () => {
+    const column = (operation: '+' | '-' | '×', top: number, bottom: number, answer: number): QuestionData => ({
+      type: 'column', operation, topNumber: top, bottomNumber: bottom, answer,
+      regroupings: 1, hasRegrouping: true, missingPosition: 'answer',
+    });
+    const hintFor = (q: QuestionData) => buildQuestionHint(q, redactQuestionData(q)).content;
+
+    expect(hintFor(column('+', 47_586, 25_847, 73_433))).toBe(
+      'Ones: 6 + 7. Write the ones digit; it is 10 or more, so carry 1. Then tens: 8 + 4 + 1 carried. Carry on the same way, one column at a time.');
+    expect(hintFor(column('×', 4786, 7, 33_502))).toBe(
+      'Ones: 6 × 7. Write the ones digit and carry 4. Then tens: 8 × 7 + 4 carried. Carry on the same way, one column at a time.');
+    // Borrowing across zeros: there is nothing in the tens to borrow from.
+    expect(hintFor(column('-', 40_003, 12_567, 27_436))).toBe(
+      'Ones: 3 is smaller than 7, and the tens digit is 0. Go left to the first digit that is not 0 and borrow from there. Each 0 you pass becomes 9. Then work out 13 − 7.');
+  });
+
+  it('names the place of a missing digit in a five-digit number', () => {
+    const source: QuestionData = {
+      type: 'column', operation: '+', topNumber: 47_586, bottomNumber: 25_847, answer: 73_433,
+      regroupings: 4, hasRegrouping: true,
+      missingPosition: 'internal_digit', missingDigitPlace: 'thousands', missingDigitRow: 'top',
+    };
+    const visible = redactQuestionData(source);
+    if (visible.type !== 'column') throw new Error('Expected a column layout');
+
+    expect(visible.columns).toEqual(['ten_thousands', 'thousands', 'hundreds', 'tens', 'ones']);
+    expect(visible.topCells).toEqual(['4', '?', '5', '8', '6']);
+    expect(buildQuestionHint(source, visible).content).toBe(
+      'Thousands: ? + 5 + 1 carried must end in 3. Which digit makes that true?');
   });
   it('names the numbers on screen and the next step, never a result', () => {
     const column = (operation: '+' | '-' | '×', top: number, bottom: number, answer: number): Extract<QuestionData, { type: 'column' }> => ({
-      type: 'column', operation, topNumber: top, bottomNumber: bottom, answer, hasRegrouping: true,
-      placeValues: { tens: { top: Math.floor(top / 10), bottom: Math.floor(bottom / 10) }, ones: { top: top % 10, bottom: bottom % 10 } },
-      answerDigits: { tens: Math.floor(answer / 10) % 10, ones: answer % 10 }, missingPosition: 'answer',
+      type: 'column', operation, topNumber: top, bottomNumber: bottom, answer,
+      regroupings: 1, hasRegrouping: true, missingPosition: 'answer',
     });
     const hintFor = (q: QuestionData) => buildQuestionHint(q, redactQuestionData(q)).content;
     expect(hintFor(column('+', 36, 27, 63))).toBe(

@@ -17,6 +17,7 @@ const CONTEXT_SKILL_MAP: Record<ChallengeContext, readonly SkillName[]> = {
   SMART_BUY: ACTIVE_SKILL_NAMES,                          // Same adaptive calculation bank
   CHALLENGE_CARD: ACTIVE_SKILL_NAMES,                     // All skills eligible
   JAIL_ESCAPE: ACTIVE_SKILL_NAMES,                        // All, reduced difficulty
+  WARMUP: ACTIVE_SKILL_NAMES,                             // Training round; its own fixed plan
 };
 
 // ---- Difficulty from Mastery ----
