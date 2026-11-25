@@ -215,6 +215,10 @@ model GamePlayer {
   /// True when a bot was playing this pupil's seat as the game ended.
   awayAtEnd Boolean @default(false)
 
+  /// A shadow bot in a single-player study game: the participant code of the
+  /// group-mate it copied (P007). Null for pupils and ordinary bots.
+  shadowOf String?
+
   game   Game    @relation(fields: [gameId], references: [id], onDelete: Cascade)
   player Player? @relation(fields: [playerId], references: [id], onDelete: SetNull)
 

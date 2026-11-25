@@ -3,7 +3,7 @@ import { applyForgetting } from '../bkt/bkt.engine';
 import {
   buildAttemptData, gameEndReason, isRecordablePlayer, savedSeatName,
 } from '../features/game/game.persistence.shared';
-import type { AttemptRecord, PlayerPriors } from '../features/game/game.persistence.types';
+import type { AttemptRecord, PlayerPriors, ShadowSource } from '../features/game/game.persistence.types';
 import type { FinalScore, GameState } from '../features/game/game.types';
 import {
   groupCode, groupSizes, newAccessKey, type FeedbackInput, type GameMode, type StudyFacts,
@@ -439,6 +439,25 @@ export class CloudflarePersistence {
     return result;
   }
 
+  /**
+   * The training snapshots of a group's other members, for shadow bots, ordered
+   * by participant code. Members with no snapshot yet are left out.
+   */
+  async loadShadowSources(groupCode: string, excludePlayerIds: string[]): Promise<ShadowSource[]> {
+    const rows = await this.sql.query<{ participantCode: string } & Record<keyof TrainingSnapshot, unknown>>(
+      `SELECT p."participantCode", s.mastery, s.attempts, s."responseTimesMs"
+         FROM players p JOIN study_snapshots s ON s."playerId" = p.id
+        WHERE p."groupCode" = $1 AND p."participantCode" IS NOT NULL AND NOT (p.id = ANY($2::text[]))
+        ORDER BY p."participantCode"`, [groupCode, excludePlayerIds],
+    );
+    const parsed = <T>(value: unknown): T => (typeof value === 'string' ? JSON.parse(value) : value) as T;
+    return rows.map((row) => ({
+      participantCode: row.participantCode,
+      priors: { mastery: parsed(row.mastery), attempts: parsed(row.attempts) },
+      responseTimesMs: parsed(row.responseTimesMs),
+    }));
+  }
+
   async persistAttempt(event: DurableAttemptEvent): Promise<void> {
     const { record, id } = event;
     if (!isRecordablePlayer(record.player)) return;
@@ -523,11 +542,11 @@ export class CloudflarePersistence {
     }];
     for (const [index, player] of state.players.entries()) {
       statements.push({
-        text: `INSERT INTO game_players (id, "gameId", "playerId", name, "isBot", color, "turnOrder")
-          VALUES ($1, $2, $3, $4, $5, $6, $7)
+        text: `INSERT INTO game_players (id, "gameId", "playerId", name, "isBot", color, "turnOrder", "shadowOf")
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
           ON CONFLICT ("gameId", "turnOrder") DO NOTHING`,
         values: [crypto.randomUUID(), state.dbGameId, player.isBot ? null : player.playerId,
-          savedSeatName(player), player.isBot, player.color, index],
+          savedSeatName(player), player.isBot, player.color, index, player.shadow?.of ?? null],
       });
     }
     await this.sql.transaction(statements);
@@ -556,18 +575,19 @@ export class CloudflarePersistence {
       statements.push({
         text: `INSERT INTO game_players
           (id, "gameId", "playerId", name, "isBot", color, "turnOrder", "finalCash",
-           "finalNetWorth", rank, "totalCorrect", "totalQuestions", "awayAtEnd")
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+           "finalNetWorth", rank, "totalCorrect", "totalQuestions", "awayAtEnd", "shadowOf")
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
           ON CONFLICT ("gameId", "turnOrder") DO UPDATE SET
             "playerId" = EXCLUDED."playerId", name = EXCLUDED.name, "isBot" = EXCLUDED."isBot",
             color = EXCLUDED.color, "finalCash" = EXCLUDED."finalCash",
             "finalNetWorth" = EXCLUDED."finalNetWorth", rank = EXCLUDED.rank,
             "totalCorrect" = EXCLUDED."totalCorrect", "totalQuestions" = EXCLUDED."totalQuestions",
-            "awayAtEnd" = EXCLUDED."awayAtEnd"`,
+            "awayAtEnd" = EXCLUDED."awayAtEnd", "shadowOf" = EXCLUDED."shadowOf"`,
         values: [crypto.randomUUID(), state.dbGameId, player.isBot ? null : player.playerId,
           savedSeatName(player), player.isBot, player.color, index, score?.cash ?? player.money,
           score?.netWorth ?? player.money, score?.rank ?? null,
-          player.totalCorrect, player.totalQuestions, !player.isBot && player.autopilot === true],
+          player.totalCorrect, player.totalQuestions, !player.isBot && player.autopilot === true,
+          player.shadow?.of ?? null],
       });
     }
     await this.sql.transaction(statements);

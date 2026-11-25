@@ -1,7 +1,7 @@
 // Creating a new match: seats, starting money, board and card deck.
 
 import { randomUUID } from 'crypto';
-import { GameState, PlayerState } from '../game.types';
+import { GameState, PlayerState, ShadowOf } from '../game.types';
 import { PLAYER_TOKENS, type PlayerToken } from '../game.tokens';
 import { SKILL_NAMES, STARTING_MONEY, MAX_ROUNDS } from '../game.constants';
 import { BOARD_TILES, initializeProperties } from '../board.config';
@@ -32,6 +32,8 @@ export interface GamePlayerSeed {
    * this match has only just started.
    */
   attemptPriors?: Record<string, number>;
+  /** A shadow bot in a single-player study game: the classmate it copies. */
+  shadow?: ShadowOf;
 }
 
 export function initializeGameState(
@@ -74,6 +76,7 @@ export function initializeGameState(
     lastQuestionDifficulty: {},
     isBot: p.isBot ?? false,
     botDifficulty: p.botDifficulty,
+    ...(p.isBot && p.shadow ? { shadow: p.shadow } : {}),
   }));
 
   // Sort by order

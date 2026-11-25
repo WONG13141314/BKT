@@ -439,6 +439,37 @@ describe('Cloudflare SQL against the existing PostgreSQL schema', () => {
     expect((await postgres.query('SELECT id FROM study_snapshots')).rows).toHaveLength(1);
   });
 
+  it('loads a group’s other members as shadow-bot sources, and records who each bot copied', async () => {
+    for (const [id, code, group] of [['p1', 'P001', 'G01'], ['p2', 'P002', 'G01'], ['p3', 'P003', 'G01'], ['p4', 'P004', 'G02']]) {
+      await postgres.query('INSERT INTO players (id, "displayName", "participantCode", "groupCode") VALUES ($1, $2, $2, $3)', [id, code, group]);
+    }
+    const snapshot = (addition: number) => ({
+      mastery: { Addition: addition }, attempts: { Addition: 3 }, responseTimesMs: [5_000, 9_000],
+    });
+    await persistence.persistSnapshot('p1', snapshot(0.5));
+    await persistence.persistSnapshot('p3', snapshot(0.3));
+    await persistence.persistSnapshot('p2', snapshot(0.9));
+    await persistence.persistSnapshot('p4', snapshot(0.7));
+
+    // P001 plays alone: the bots copy P002 and P003, in code order, never P004 from another group.
+    const sources = await persistence.loadShadowSources('G01', ['p1']);
+    expect(sources.map((source) => source.participantCode)).toEqual(['P002', 'P003']);
+    expect(sources[0]).toEqual({
+      participantCode: 'P002', priors: { mastery: { Addition: 0.9 }, attempts: { Addition: 3 } },
+      responseTimesMs: [5_000, 9_000],
+    });
+
+    const { state, scores } = makeFinishedFixture();
+    state.study = { mode: 'SOLO', groupCode: 'G01', groupSize: 3, session: 1, orderPosition: 1 };
+    state.players[1] = { ...state.players[1], isBot: true, playerId: 'bot_1', name: 'Bot Ali', shadow: { of: 'P002', responseTimesMs: [5_000] } };
+    await persistence.persistGameStart({ state: { ...state, phase: 'PLAYING' } });
+    expect((await postgres.query('SELECT "shadowOf" FROM game_players ORDER BY "turnOrder"')).rows)
+      .toEqual([{ shadowOf: null }, { shadowOf: 'P002' }]);
+    await persistence.persistGameResult({ state, scores, endedAt: new Date().toISOString() });
+    expect((await postgres.query('SELECT "shadowOf" FROM game_players ORDER BY "turnOrder"')).rows)
+      .toEqual([{ shadowOf: null }, { shadowOf: 'P002' }]);
+  });
+
   it('saves a training answer with the WARMUP context and no game', async () => {
     const training = event('synthetic-training-answer', {
       dbGameId: null, challenge: makePrivateChallenge({ context: 'WARMUP' }),

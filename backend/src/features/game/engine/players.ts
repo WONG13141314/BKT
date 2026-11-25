@@ -131,8 +131,9 @@ export function updatePlayerMastery(
 ): { newMastery: number; previousMastery: number } {
   const previousMastery = player.masteryStates[skill] ?? INITIAL_MASTERY;
   const params = getAdjustedParams(difficulty);
-  // An autopilot answer is the bot's, not the learner's.
-  const noEvidence = timedOut || assisted || player.autopilot === true;
+  // An autopilot answer is the bot's, not the learner's. A shadow bot keeps
+  // its classmate's training snapshot fixed for the whole game.
+  const noEvidence = timedOut || assisted || player.autopilot === true || player.shadow !== undefined;
   const newMastery = noEvidence ? previousMastery : updateMastery(previousMastery, isCorrect, params);
   return { newMastery, previousMastery };
 }
@@ -163,7 +164,8 @@ export function applyAnswerToPlayer(
     masteryStates: { ...player.masteryStates, [skillName]: newMastery },
     skillAttempts: {
       ...player.skillAttempts,
-      [skillName]: (player.skillAttempts[skillName] ?? 0) + (noEvidence ? 0 : 1),
+      // A shadow bot's attempt counts stay at its classmate's snapshot too.
+      [skillName]: (player.skillAttempts[skillName] ?? 0) + (noEvidence || player.shadow ? 0 : 1),
     },
     consecutiveFailures: {
       ...player.consecutiveFailures,

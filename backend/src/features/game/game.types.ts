@@ -103,6 +103,14 @@ export interface PlayerState {
   isBot: boolean;
   botDifficulty?: 'easy' | 'medium' | 'hard';
   /**
+   * A shadow bot in a single-player study game: it copies one real group-mate.
+   * It starts from that classmate's training snapshot, answers correctly with
+   * the probability the model predicts for them, and takes answer times drawn
+   * from their training round. Its snapshot stays fixed for the whole game.
+   * Server-only; never sent to a browser.
+   */
+  shadow?: ShadowOf;
+  /**
    * A human seat whose learner has been away past the reconnect grace. A bot
    * plays it so the table keeps moving; its answers are never the learner's
    * evidence. Cleared as soon as the learner reconnects.
@@ -110,6 +118,14 @@ export interface PlayerState {
   autopilot?: boolean;
   /** "Help me start" cues used this match; server-only so hint use stays private. */
   hintsUsed?: number;
+}
+
+/** Who a shadow bot copies, and how fast that classmate answered in training. */
+export interface ShadowOf {
+  /** The classmate's participant code (P007). */
+  of: string;
+  /** The classmate's training-round answer times, in milliseconds. */
+  responseTimesMs: number[];
 }
 
 // ---- Turn Flow (State Machine) ----

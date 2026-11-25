@@ -20,6 +20,13 @@ export interface AttemptRecord {
   isCorrect: boolean;
 }
 
+/** A group-mate a shadow bot can copy: their code and training-round snapshot. */
+export interface ShadowSource {
+  participantCode: string;
+  priors: PlayerPriors;
+  responseTimesMs: number[];
+}
+
 /** Persistence supplied by the hosting runtime; recording is synchronous into its queue/outbox. */
 export interface GamePersistencePort {
   loadMasteryPriorsAfterWrites(playerIds: string[]): Promise<Map<string, PlayerPriors>>;
@@ -28,6 +35,11 @@ export interface GamePersistencePort {
    * no snapshot is left out of the map. Absent in runtimes with no study data.
    */
   loadStudySnapshots?(playerIds: string[]): Promise<Map<string, PlayerPriors>>;
+  /**
+   * The training snapshots of a group's other members, ordered by participant
+   * code, for the shadow bots of a single-player study game.
+   */
+  loadShadowSources?(groupCode: string, excludePlayerIds: string[]): Promise<ShadowSource[]>;
   newGameId(): string;
   recordAttempt(record: AttemptRecord): void;
 }

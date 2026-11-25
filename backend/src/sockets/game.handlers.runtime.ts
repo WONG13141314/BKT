@@ -17,7 +17,7 @@ import type { RoomManager } from './lobby.manager';
 import { defaultTimerScheduler, type TimerScheduler } from './runtime.scheduler';
 import type { FinalScore, GameState } from '../features/game/game.types';
 import { getCurrentPlayer, nextDuelDeadline } from '../features/game/game.engine';
-import { getBotActionDelay, isBotControlled } from '../features/game/bot.engine';
+import { BOT_DUEL_THINK_MS, botDuelAnswerDueAt, getBotActionDelay, isBotControlled } from '../features/game/bot.engine';
 import { publishFinishedToSocket, publishGameState, toPublicDuelState } from './game.publisher';
 import { canBuildOnEndTurn, getPhaseDeadline, PHASE_TIMEOUTS, PhaseTimerRegistry } from './phase.deadlines';
 import { SocketPresence } from './presence.manager';
@@ -134,7 +134,6 @@ export function createGameHandlersRuntime(options: GameHandlersRuntimeOptions) {
   // opponent is a bot or a person.
 
   const botDuelTimers = new Map<string, { duelId: string; timer: unknown; deadline: number }>();
-  const BOT_DUEL_THINK_MS = 2_200;
 
   function clearBotDuelTimer(gameId: string) {
     const pending = botDuelTimers.get(gameId);
@@ -153,19 +152,23 @@ export function createGameHandlersRuntime(options: GameHandlersRuntimeOptions) {
       return;
     }
 
-    const waitingOnBot = [state.duelState!.challenger, state.duelState!.owner].some((side) => {
-      if (side.selectedIndex !== null || side.timedOut) return false;
-      return isBotControlled(state.players.find((p) => p.id === side.playerId));
+    // Each waiting bot side: when its answer is due. A shadow bot answers at its
+    // classmate's pace; an ordinary bot after the usual thinking time.
+    const dueTimes = [state.duelState!.challenger, state.duelState!.owner].flatMap((side) => {
+      if (side.selectedIndex !== null || side.timedOut) return [];
+      const player = state.players.find((p) => p.id === side.playerId);
+      if (!isBotControlled(player)) return [];
+      return [botDuelAnswerDueAt(player, side.challenge) ?? Date.now() + BOT_DUEL_THINK_MS];
     });
 
-    if (!waitingOnBot) {
+    if (dueTimes.length === 0) {
       clearBotDuelTimer(gameId);
       return;
     }
     const duelId = toPublicDuelState(state.duelState!).id;
     if (botDuelTimers.get(gameId)?.duelId === duelId) return;
     const saved = restoredBotDuels.get(gameId);
-    const deadline = saved?.duelId === duelId ? saved.deadline : Date.now() + BOT_DUEL_THINK_MS;
+    const deadline = saved?.duelId === duelId ? saved.deadline : Math.min(...dueTimes);
     clearBotDuelTimer(gameId);
 
     const timer = scheduler.setTimeout(() => {
@@ -174,14 +177,21 @@ export function createGameHandlersRuntime(options: GameHandlersRuntimeOptions) {
       const live = gameService.getGameSync(gameId);
       if (!live?.duelState || toPublicDuelState(live.duelState).id !== duelId) return;
 
-      const outcome = gameService.submitBotDuelAnswers(gameId);
-      if (!outcome) return;
+      const outcome = gameService.submitBotDuelAnswers(gameId, Date.now());
+      if (!outcome) {
+        // A restored timer can fire before a shadow bot's own time: wait for it.
+        scheduleBotDuelAnswer(io, gameId);
+        return;
+      }
 
       const socketRoom = getSocketRoom(gameId);
       broadcastState(io, socketRoom, outcome.state);
 
       if (outcome.resolution) {
         emitDuelResult(io, socketRoom, outcome.state);
+      } else {
+        // Another bot in this duel may still be thinking.
+        scheduleBotDuelAnswer(io, gameId);
       }
     }, Math.max(0, deadline - Date.now()), `bot-duel:${gameId}`);
 

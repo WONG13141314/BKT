@@ -63,7 +63,7 @@ export interface GameRuntimeOptions {
 /** Builds the unchanged game rules around state and persistence owned by one runtime. */
 export function createGameService(options: GameRuntimeOptions) {
   const activeGames = options.stateStore ?? new Map<string, GameState>();
-  const { loadMasteryPriorsAfterWrites, loadStudySnapshots, newGameId, recordAttempt } = options.persistence;
+  const { loadMasteryPriorsAfterWrites, loadStudySnapshots, loadShadowSources, newGameId, recordAttempt } = options.persistence;
 
   /** Backward-compatible state boundary for sessions persisted by older releases. */
   function normalizeRestoredState(state: GameState): GameState {
@@ -194,7 +194,25 @@ export function createGameService(options: GameRuntimeOptions) {
         throw new GameStartError('Everyone must finish the training round first.');
       }
 
+      // In a single-player study game each bot copies one real group-mate
+      // (a shadow bot), so the computer opponents are as strong and as quick as
+      // the classmates this pupil plays against in the other mode.
+      const shadows = study?.mode === 'SOLO' && loadShadowSources
+        ? await loadShadowSources(study.groupCode, humanIds)
+        : [];
+      const botSeats = players.filter((p) => p.isBot).sort((a, b) => a.order - b.order);
+      const shadowFor = new Map(botSeats.flatMap((seat, index) => (shadows[index] ? [[seat.id, shadows[index]] as const] : [])));
+
       const seeded = players.map((p) => {
+        const source = shadowFor.get(p.id);
+        if (source) {
+          return {
+            ...p,
+            masteryPriors: source.priors.mastery,
+            attemptPriors: source.priors.attempts,
+            shadow: { of: source.participantCode, responseTimesMs: source.responseTimesMs },
+          };
+        }
         const prior = p.isBot ? undefined : priors.get(p.playerId);
         return { ...p, masteryPriors: prior?.mastery, attemptPriors: prior?.attempts };
       });
@@ -397,13 +415,14 @@ export function createGameService(options: GameRuntimeOptions) {
      * Returns null when there is no open duel or no bot left to answer.
      */
     submitBotDuelAnswers: (
-      gameId: string
+      gameId: string,
+      now?: number
     ): { state: GameState; resolution: DuelResolution | null } | null => {
       const state = activeGames.get(gameId);
       if (!state || state.turnPhase !== 'MATH_DUEL' || !state.duelState) return null;
       if (state.duelState.resolution) return null;
 
-      const next = submitBotDuelAnswers(state);
+      const next = submitBotDuelAnswers(state, now);
       if (next === state) return null; // No bot was waiting.
 
       if (!bothDuellistsAnswered(next)) {

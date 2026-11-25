@@ -7,6 +7,9 @@ import {
   startJailMathEscape, processJailEscapeAnswer, payBail, waitInJail, endTurn, getCurrentPlayer,
 } from './game.engine';
 import { BAIL_COST } from './game.constants';
+import { predictCorrectProbability } from '../../bkt/bkt.engine';
+import { getAdjustedParams } from '../../bkt/bkt.selector';
+import { INITIAL_MASTERY } from '../../bkt/bkt.defaults';
 
 /** Bots, and human seats temporarily played by a bot while their learner is away. */
 export function isBotControlled(player: PlayerState | undefined): boolean {
@@ -15,21 +18,80 @@ export function isBotControlled(player: PlayerState | undefined): boolean {
 
 const BOT_CORRECT_PROBABILITY: Record<string, number> = { easy: 0.30, medium: 0.50, hard: 0.70 };
 
+/** How long an ordinary bot takes over a duel question. */
+export const BOT_DUEL_THINK_MS = 2_200;
+
+/**
+ * Training-round times come from easy questions (30 s). A medium or hard
+ * question has a longer limit (45 s, 60 s), so the classmate's time is
+ * stretched in the same proportion.
+ */
+const SHADOW_TIME_SCALE: Record<1 | 2 | 3, number> = { 1: 1, 2: 1.5, 3: 2 };
+
+/**
+ * How likely this bot is to answer correctly. A shadow bot answers as the
+ * model predicts its classmate would on this skill and tier; an ordinary bot
+ * uses its fixed difficulty setting.
+ */
+export function botCorrectProbability(player: PlayerState, challenge: Pick<MathChallenge, 'skillName' | 'difficulty'>): number {
+  if (player.shadow) {
+    const mastery = player.masteryStates[challenge.skillName] ?? INITIAL_MASTERY;
+    return predictCorrectProbability(mastery, getAdjustedParams(challenge.difficulty));
+  }
+  return BOT_CORRECT_PROBABILITY[player.botDifficulty ?? 'medium'];
+}
+
+/** A stable pick for this question, so a restored room waits exactly as long as before. */
+function pickFor(id: string, count: number): number {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  return hash % count;
+}
+
+/**
+ * How long a shadow bot takes over a question: one of its classmate's
+ * training-round times, stretched for the tier and kept just inside the time
+ * limit. Null for an ordinary bot, which keeps its usual delay.
+ */
+export function shadowAnswerDelayMs(player: PlayerState | undefined, challenge: Pick<MathChallenge, 'id' | 'difficulty' | 'timeLimit'>): number | null {
+  const times = player?.shadow?.responseTimesMs.filter((time) => Number.isFinite(time) && time > 0) ?? [];
+  if (times.length === 0) return null;
+  const stretched = times[pickFor(challenge.id, times.length)] * SHADOW_TIME_SCALE[challenge.difficulty];
+  return Math.round(Math.min(Math.max(stretched, 1_000), challenge.timeLimit * 1_000 - 1_000));
+}
+
 function answerAs(player: PlayerState, challenge: MathChallenge): number {
-  if (Math.random() < BOT_CORRECT_PROBABILITY[player.botDifficulty ?? 'medium']) return challenge.correctIndex;
+  if (Math.random() < botCorrectProbability(player, challenge)) return challenge.correctIndex;
   const wrongIndices = challenge.options.map((_, index) => index).filter((index) => index !== challenge.correctIndex);
   return wrongIndices[Math.floor(Math.random() * wrongIndices.length)];
 }
 
-/** Bot duellists answer through the same current-question grading path. */
-export function submitBotDuelAnswers(state: GameState): GameState {
+/**
+ * When a bot duellist's answer is due. A shadow bot answers at its own pace
+ * from the moment the duel question appeared; an ordinary bot answers when the
+ * duel timer fires (null).
+ */
+export function botDuelAnswerDueAt(player: PlayerState | undefined, challenge: MathChallenge): number | null {
+  const delay = shadowAnswerDelayMs(player, challenge);
+  return delay === null ? null : challenge.startedAt + delay;
+}
+
+/**
+ * Bot duellists answer through the same current-question grading path. With
+ * `now`, a shadow bot answers only once its own time has come, so two bots in
+ * one duel can answer at different moments.
+ */
+export function submitBotDuelAnswers(state: GameState, now?: number): GameState {
   const duel = state.duelState;
   if (!duel || duel.resolution) return state;
   let next = state;
   for (const side of [duel.challenger, duel.owner]) {
     if (side.selectedIndex !== null || side.timedOut) continue;
     const player = next.players.find((candidate) => candidate.id === side.playerId);
-    if (player && isBotControlled(player)) next = submitDuelAnswer(next, side.playerId, answerAs(player, side.challenge));
+    if (!player || !isBotControlled(player)) continue;
+    const due = botDuelAnswerDueAt(player, side.challenge);
+    if (now !== undefined && due !== null && due > now) continue;
+    next = submitDuelAnswer(next, side.playerId, answerAs(player, side.challenge));
   }
   return next;
 }
@@ -47,7 +109,9 @@ export function getBotActionDelay(state: GameState): number | null {
     case 'BUY_DECISION': return 500;
     case 'SMART_BUY_CHALLENGE':
     case 'CARD_MATH_CHALLENGE':
-    case 'JAIL_CHALLENGE': return 1_500;
+    case 'JAIL_CHALLENGE':
+      // A shadow bot takes as long as its classmate would.
+      return (state.currentChallenge && shadowAnswerDelayMs(getCurrentPlayer(state), state.currentChallenge)) ?? 1_500;
     // The camera reaches the deck, the card lifts, turns and rises (about 2.3 s),
     // then the table needs a moment to read it.
     case 'CARD_DRAW': return 5_000;

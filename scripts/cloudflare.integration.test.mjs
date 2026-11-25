@@ -657,10 +657,22 @@ test('Cloudflare runtime preserves auth, multiplayer gameplay and durable recove
       const snapshots = await fixture.postgres.query('SELECT attempts FROM study_snapshots WHERE "playerId" = $1', [pupil.data.player.id]);
       assert.deepEqual(snapshots.rows, [{ attempts: { Addition: 3, Subtraction: 3, Multiplication: 3, Division: 3 } }]);
 
+      // Shadow bots copy the pupil's group-mates: here one classmate in G01 has
+      // finished training, so one bot copies them and the other stays ordinary.
+      await fixture.postgres.query(
+        `UPDATE players SET "groupCode" = 'G01' WHERE "participantCode" = ANY($1::text[])`,
+        [[card.participantCode, otherCard.participantCode]]);
+      await fixture.postgres.query(
+        `INSERT INTO study_snapshots (id, "playerId", mastery, attempts, "responseTimesMs")
+         VALUES ('snapshot-classmate', $1, $2, $3, $4)`,
+        [classmate.data.player.id, JSON.stringify({ Addition: 0.9, Subtraction: 0.4, Multiplication: 0.2, Division: 0.1 }),
+          JSON.stringify({ Addition: 3, Subtraction: 3, Multiplication: 3, Division: 3 }), JSON.stringify([6000, 9000, 12000])]);
+
       mark = pupilClient.mark();
       pupilClient.send('room:start');
       await pupilClient.wait('game:start', () => true, mark);
       const state = await pupilClient.state(`game_${studyCode}`);
+      assert.equal(JSON.stringify(state).includes(otherCard.participantCode), false, 'a bot must not reveal the classmate it copies');
       assertPublicState(state);
       assert.equal('study' in state, false, 'study settings must remain server-only');
       assert.ok(state.players.every((player) => !('participantCode' in player)));
@@ -676,6 +688,9 @@ test('Cloudflare runtime preserves auth, multiplayer gameplay and durable recove
       const seats = await fixture.postgres.query(
         'SELECT seat.name, seat."isBot" FROM game_players seat JOIN games game ON game.id = seat."gameId" WHERE game."roomCode" = $1', [studyCode]);
       assert.equal(seats.rows.length, 3);
+      const shadows = await fixture.postgres.query(
+        'SELECT seat."shadowOf" FROM game_players seat JOIN games game ON game.id = seat."gameId" WHERE game."roomCode" = $1 AND seat."isBot" ORDER BY seat."turnOrder"', [studyCode]);
+      assert.deepEqual(shadows.rows.map((row) => row.shadowOf), [otherCard.participantCode, null]);
       assert.equal(seats.rows.find((seat) => !seat.isBot).name, card.participantCode);
       const stored = JSON.stringify([
         (await fixture.postgres.query('SELECT * FROM players')).rows,
