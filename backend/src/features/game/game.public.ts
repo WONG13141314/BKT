@@ -29,6 +29,8 @@ export interface PublicGameState {
   diceValues: [number, number];
   diceRollId: number;
   diceCount: 1 | 2;
+  /** MOVING is showing a Challenge Card's move, not a roll. */
+  cardMove: boolean;
   duelState: null;
   pendingTileEvent: TileEvent | null;
   gameStartTime: number;
@@ -83,6 +85,7 @@ export function toPublicGameState(state: GameState): PublicGameState {
     diceValues: state.diceValues,
     diceRollId: state.diceRollId,
     diceCount: state.diceCount,
+    cardMove: state.cardMove === true,
     duelState: null,
     pendingTileEvent: state.pendingTileEvent,
     gameStartTime: state.gameStartTime,

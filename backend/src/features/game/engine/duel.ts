@@ -262,17 +262,17 @@ function duelHeadline(
   fullRent: number,
   bonus: number
 ): string {
-  const bonusNote = bonus > 0 ? ` Landlord's bonus +${formatRM(bonus)}.` : '';
+  const bonusNote = bonus > 0 ? ` The owner gets +${formatRM(bonus)} from the bank.` : '';
 
   switch (outcome) {
     case 'CHALLENGER_WINS':
-      return `Rent defended — no rent to pay!`;
+      return `Only the visitor was right: no rent to pay!`;
     case 'OWNER_WINS':
-      return `Property held. Rent ${formatRM(fullRent)}.${bonusNote}`;
+      return `Only the owner was right: rent is ${formatRM(fullRent)}.${bonusNote}`;
     case 'DRAW_BOTH':
-      return `Both correct — rent halved to ${formatRM(rentPaid)}.${bonusNote}`;
+      return `Both were right: rent is half, ${formatRM(rentPaid)}.${bonusNote}`;
     case 'DRAW_NEITHER':
     default:
-      return `Neither answer stood. Rent ${formatRM(fullRent)}.`;
+      return `Both were wrong: rent is ${formatRM(fullRent)}.`;
   }
 }

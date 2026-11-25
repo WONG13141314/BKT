@@ -13,6 +13,7 @@ const env = {
 
 function databaseFixture(): { database: AuthDatabase; players: Map<string, DatabasePlayer> } {
   const players = new Map<string, DatabasePlayer>();
+  const keys = new Map<string, string>();
   const database: AuthDatabase = {
     findPlayerById: jest.fn(async (id) => players.get(id) ?? null),
     findPlayerByUsername: jest.fn(async (username) =>
@@ -21,9 +22,30 @@ function databaseFixture(): { database: AuthDatabase; players: Map<string, Datab
       const player: DatabasePlayer = {
         id: `synthetic-player-${players.size + 1}`, displayName, avatar,
         role: 'PLAYER', isClaimed: false, username: null, pinHash: null,
+        participantCode: null, yearGroup: null,
       };
       players.set(player.id, player);
       return player;
+    }),
+    createParticipants: jest.fn(async (count, yearGroup) => Array.from({ length: count }, (_, index) => {
+      const code = `P${String(players.size + 1).padStart(3, '0')}`;
+      const card = { participantCode: code, accessKey: `KEY${index + 1}`, yearGroup };
+      players.set(`synthetic-${code}`, {
+        id: `synthetic-${code}`, displayName: code, avatar: 'tophat', role: 'PLAYER',
+        isClaimed: false, username: null, pinHash: null, participantCode: code, yearGroup,
+      });
+      keys.set(code, card.accessKey);
+      return card;
+    })),
+    saveFeedback: jest.fn(async (_playerId, feedback) => feedback.gameRef === 'db-game-1'),
+    studyOverview: jest.fn(async () => ({ participants: [], groups: [] })),
+    createGroups: jest.fn(async () => ['G01']),
+    moveParticipant: jest.fn(async (_code, group) => group !== 'G99'),
+    studyFacts: jest.fn(async () => null),
+    saveStudyRoom: jest.fn(async () => {}),
+    findParticipantByCode: jest.fn(async (code) => {
+      const player = [...players.values()].find((candidate) => candidate.participantCode === code);
+      return player ? { ...player, accessKey: keys.get(code) ?? null } : null;
     }),
     touchPlayer: jest.fn(async (id) => players.get(id) ?? null),
     claimPlayer: jest.fn(async (id, username, pinHash) => {
@@ -55,6 +77,206 @@ function request(path: string, method = 'GET', body?: unknown, token?: string): 
   });
 }
 
+describe('study participants', () => {
+  async function researcher(database: AuthDatabase, players: Map<string, DatabasePlayer>): Promise<string> {
+    const admin = await database.createGuest('Researcher', 'car');
+    players.set(admin.id, { ...admin, role: 'ADMIN' });
+    return jwt.sign({ playerId: admin.id }, env.JWT_SECRET);
+  }
+
+  it('lets a researcher create participants and returns their cards', async () => {
+    const { database, players } = databaseFixture();
+    const token = await researcher(database, players);
+
+    const response = await handleApiRequest(request(
+      '/api/study/participants', 'POST', { count: 3, yearGroup: 5 }, token,
+    ), env, database);
+
+    expect(response.status).toBe(201);
+    const { participants } = await response.json() as { participants: Array<Record<string, unknown>> };
+    expect(participants).toHaveLength(3);
+    expect(participants[0]).toEqual({ participantCode: expect.stringMatching(/^P\d{3}$/), accessKey: expect.any(String), yearGroup: 5 });
+    expect(database.createParticipants).toHaveBeenCalledWith(3, 5);
+  });
+
+  it('refuses everyone who is not a researcher', async () => {
+    const { database } = databaseFixture();
+    const pupil = await database.createGuest('Hana', 'car');
+    const token = jwt.sign({ playerId: pupil.id }, env.JWT_SECRET);
+
+    const asPupil = await handleApiRequest(request(
+      '/api/study/participants', 'POST', { count: 3, yearGroup: 5 }, token,
+    ), env, database);
+    const signedOut = await handleApiRequest(request(
+      '/api/study/participants', 'POST', { count: 3, yearGroup: 5 },
+    ), env, database);
+
+    expect(asPupil.status).toBe(403);
+    expect(await asPupil.json()).toEqual({ message: 'Researchers only' });
+    expect(signedOut.status).toBe(401);
+    expect(database.createParticipants).not.toHaveBeenCalled();
+  });
+
+  it('checks the request before creating anyone', async () => {
+    const { database, players } = databaseFixture();
+    const token = await researcher(database, players);
+
+    const response = await handleApiRequest(request(
+      '/api/study/participants', 'POST', { count: 3, yearGroup: 2 }, token,
+    ), env, database);
+
+    expect(response.status).toBe(400);
+    expect(database.createParticipants).not.toHaveBeenCalled();
+  });
+
+  it('signs a pupil in with the code and letters on their card', async () => {
+    const { database } = databaseFixture();
+    const [card] = await database.createParticipants(1, 4);
+
+    const response = await handleApiRequest(request(
+      '/api/auth/participant', 'POST', { code: card.participantCode.toLowerCase(), key: card.accessKey.toLowerCase() },
+    ), env, database);
+
+    expect(response.status).toBe(200);
+    const body = await response.json() as { player: Record<string, unknown>; token: string };
+    // The profile holds the code where a name would be, and nothing personal.
+    expect(body.player).toMatchObject({
+      displayName: card.participantCode, participantCode: card.participantCode, yearGroup: 4, username: null,
+    });
+    expect(body.player).not.toHaveProperty('accessKey');
+    expect(jwt.verify(body.token, env.JWT_SECRET)).toMatchObject({ playerId: body.player.id });
+  });
+
+  it('gives one message for a wrong key and an unknown code', async () => {
+    const { database } = databaseFixture();
+    const [card] = await database.createParticipants(1, 4);
+
+    for (const attempt of [
+      { code: card.participantCode, key: 'ZZZZ' },
+      { code: 'P999', key: card.accessKey },
+    ]) {
+      const response = await handleApiRequest(request('/api/auth/participant', 'POST', attempt), env, database);
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ message: 'Check the code and letters on your card' });
+    }
+  });
+
+  it('saves a pupil’s feedback on a study game they played', async () => {
+    const { database } = databaseFixture();
+    const [card] = await database.createParticipants(1, 5);
+    const token = jwt.sign({ playerId: `synthetic-${card.participantCode}` }, env.JWT_SECRET);
+    const answers = {
+      gameRef: 'db-game-1', itemsVersion: 'placeholder-v1', enjoy: [5, 4, 4, 5],
+      playAgain: 'YES', ratings: { Addition: 'JUST_RIGHT' }, preference: null,
+    };
+
+    const saved = await handleApiRequest(request('/api/study/feedback', 'POST', answers, token), env, database);
+    expect(saved.status).toBe(201);
+    expect(database.saveFeedback).toHaveBeenCalledWith(`synthetic-${card.participantCode}`, answers);
+
+    // A game this pupil was not in.
+    const unknown = await handleApiRequest(request(
+      '/api/study/feedback', 'POST', { ...answers, gameRef: 'another-game' }, token,
+    ), env, database);
+    expect(unknown.status).toBe(404);
+
+    const malformed = await handleApiRequest(request(
+      '/api/study/feedback', 'POST', { ...answers, enjoy: [9, 9, 9, 9] }, token,
+    ), env, database);
+    expect(malformed.status).toBe(400);
+    expect(database.saveFeedback).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes feedback from study participants only', async () => {
+    const { database } = databaseFixture();
+    const visitor = await database.createGuest('Hana', 'car');
+    const token = jwt.sign({ playerId: visitor.id }, env.JWT_SECRET);
+    const answers = {
+      gameRef: 'db-game-1', itemsVersion: 'placeholder-v1', enjoy: [5, 4, 4, 5], playAgain: 'YES', ratings: {},
+    };
+
+    expect((await handleApiRequest(request('/api/study/feedback', 'POST', answers, token), env, database)).status).toBe(403);
+    expect((await handleApiRequest(request('/api/study/feedback', 'POST', answers), env, database)).status).toBe(401);
+    expect(database.saveFeedback).not.toHaveBeenCalled();
+  });
+
+  it('keeps the researcher’s pages for researchers', async () => {
+    const { database, players } = databaseFixture();
+    const admin = await researcher(database, players);
+    const pupil = jwt.sign({ playerId: (await database.createGuest('Hana', 'car')).id }, env.JWT_SECRET);
+
+    for (const [path, method, body] of [
+      ['/api/study/overview', 'GET', undefined],
+      ['/api/study/groups', 'POST', { session: 1 }],
+      ['/api/study/groups/move', 'POST', { participantCode: 'P001', groupCode: 'G01' }],
+    ] as const) {
+      expect((await handleApiRequest(request(path, method, body, pupil), env, database)).status).toBe(403);
+      expect((await handleApiRequest(request(path, method, body), env, database)).status).toBe(401);
+      expect((await handleApiRequest(request(path, method, body, admin), env, database)).status).toBeLessThan(300);
+    }
+    expect(database.createGroups).toHaveBeenCalledWith(1);
+    expect(database.moveParticipant).toHaveBeenCalledWith('P001', 'G01', undefined);
+    // An unknown group is reported, not silently accepted.
+    const unknown = await handleApiRequest(request(
+      '/api/study/groups/move', 'POST', { participantCode: 'P001', groupCode: 'G99' }, admin,
+    ), env, database);
+    expect(unknown.status).toBe(404);
+  });
+
+  it('says when a class cannot be split into groups', async () => {
+    const { database, players } = databaseFixture();
+    const admin = await researcher(database, players);
+    (database.createGroups as jest.Mock).mockResolvedValueOnce(null);
+
+    const response = await handleApiRequest(request('/api/study/groups', 'POST', { session: 1 }, admin), env, database);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ message: expect.stringMatching(/3 or 4 pupils/) });
+  });
+
+  it('tells a pupil their next step, and lets only the right pupil announce the shared room', async () => {
+    const { database } = databaseFixture();
+    const [card] = await database.createParticipants(1, 5);
+    const token = jwt.sign({ playerId: `synthetic-${card.participantCode}` }, env.JWT_SECRET);
+    const facts = {
+      participantCode: card.participantCode, trained: true, finishedPositions: [], roomCodes: {},
+      group: { code: 'G01', session: 1, firstMode: 'MULTI', members: [card.participantCode, 'P998', 'P999'], trainedCount: 3 },
+    };
+    (database.studyFacts as jest.Mock).mockResolvedValue(facts);
+
+    const step = await handleApiRequest(request('/api/study/me', 'GET', undefined, token), env, database);
+    expect(await step.json()).toMatchObject({ step: 'GAME', isHost: true, study: { mode: 'MULTI', groupSize: 3 } });
+    const announced = await handleApiRequest(request('/api/study/room', 'POST', { roomCode: 'abc234' }, token), env, database);
+    expect(announced.status).toBe(201);
+    expect(database.saveStudyRoom).toHaveBeenCalledWith('G01', 1, 'ABC234');
+
+    // Not the member who opens the room.
+    (database.studyFacts as jest.Mock).mockResolvedValue({ ...facts, participantCode: 'P999' });
+    expect((await handleApiRequest(request('/api/study/room', 'POST', { roomCode: 'ABC234' }, token), env, database)).status).toBe(403);
+    // Not a study participant at all.
+    (database.studyFacts as jest.Mock).mockResolvedValue(null);
+    expect((await handleApiRequest(request('/api/study/me', 'GET', undefined, token), env, database)).status).toBe(403);
+  });
+
+  it('will not store a name or a username on a study profile', async () => {
+    const { database, players } = databaseFixture();
+    const [card] = await database.createParticipants(1, 6);
+    const id = `synthetic-${card.participantCode}`;
+    const token = jwt.sign({ playerId: id }, env.JWT_SECRET);
+
+    const rename = await handleApiRequest(request('/api/auth/me', 'PATCH', { displayName: 'Aina' }, token), env, database);
+    const claim = await handleApiRequest(request(
+      '/api/auth/claim', 'POST', { username: 'aina', pin: '123456' }, token,
+    ), env, database);
+    // Choosing another token stores nothing personal, so it is allowed.
+    const restyle = await handleApiRequest(request('/api/auth/me', 'PATCH', { avatar: 'dog' }, token), env, database);
+
+    expect(rename.status).toBe(403);
+    expect(claim.status).toBe(403);
+    expect(restyle.status).toBe(200);
+    expect(players.get(id)).toMatchObject({ displayName: card.participantCode, username: null, avatar: 'dog' });
+  });
+});
+
 describe('Cloudflare auth HTTP contracts', () => {
   it('serves the health route before requiring database secrets', async () => {
     const response = await handleApiRequest(request('/api/health'), {} as WorkerEnv);
@@ -72,6 +294,8 @@ describe('Cloudflare auth HTTP contracts', () => {
     expect(body.player).toEqual({
       id: 'synthetic-player-1', displayName: 'Hana', avatar: 'tophat',
       role: 'PLAYER', isClaimed: false, username: null,
+      // A normal profile is not a study participant.
+      participantCode: null, yearGroup: null,
     });
     expect(body.player).not.toHaveProperty('pinHash');
     expect(jwt.verify(body.token, env.JWT_SECRET)).toMatchObject({ playerId: body.player.id });

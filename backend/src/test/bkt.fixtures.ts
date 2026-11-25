@@ -37,16 +37,9 @@ export function generatedAddition(a: number, b: number): GeneratedQuestion {
       operation: '+',
       topNumber: a,
       bottomNumber: b,
-      placeValues: {
-        tens: { top: Math.floor(a / 10) % 10, bottom: Math.floor(b / 10) % 10 },
-        ones: { top: a % 10, bottom: b % 10 },
-      },
       answer,
+      regroupings: a % 10 + (b % 10) >= 10 ? 1 : 0,
       hasRegrouping: a % 10 + (b % 10) >= 10,
-      answerDigits: {
-        tens: Math.floor(answer / 10) % 10,
-        ones: answer % 10,
-      },
       missingPosition: 'answer',
     },
     text: `${a} + ${b} = (?)`,

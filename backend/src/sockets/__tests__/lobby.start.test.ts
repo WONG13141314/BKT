@@ -13,6 +13,9 @@ describe('room:start', () => {
   });
 
   it('creates one game for two rapid start events and gives every room socket the game id', async () => {
+    // Starting a game arms its opening and turn timers. On real timers they kept
+    // this test file alive long after its last assertion.
+    jest.useFakeTimers();
     const host = makeSocket({ player: { id: 'host', displayName: 'Host', avatar: 'ship' } });
     const guest = makeSocket({ player: { id: 'guest', displayName: 'Guest', avatar: 'boot' } });
     const room = roomManager.createRoom('host', 'Host', 'ship');
@@ -36,6 +39,9 @@ describe('room:start', () => {
     expect(guest.data.gameId).toBe(`game_${room.code}`);
     expect(io.roomEmitter.emit).toHaveBeenCalledWith('game:start', { roomCode: room.code });
 
+    gameService.removeGame(`game_${room.code}`);
+    jest.clearAllTimers();
+    jest.useRealTimers();
     roomManager.removePlayer('host');
     roomManager.removePlayer('guest');
   });

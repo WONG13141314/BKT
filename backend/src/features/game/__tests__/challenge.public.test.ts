@@ -35,9 +35,12 @@ describe('Challenge redaction', () => {
               /"(answer|answerDigits|correctIndex|topNumber|bottomNumber|quotient|remainder|dividend|product|subtractionResult|quotientDigit|missingTarget|missingPosition|missingStepIndex)":/
             );
 
-            // Exactly one '?' cell — the thing the player supplies.
+            // One '?' for the thing the player supplies: a single value, or one
+            // for each digit of a whole answer.
             const questionMarks = scalars(publicData).filter((s) => s === '?');
-            expect(questionMarks).toHaveLength(1);
+            const wholeAnswer = q.questionData.type === 'column' && q.questionData.missingPosition === 'answer';
+            expect(questionMarks).toHaveLength(
+              wholeAnswer && q.questionData.type === 'column' ? String(q.questionData.answer).length : 1);
           }
         });
       }
@@ -129,7 +132,9 @@ describe('Challenge redaction', () => {
 
         if (source.missingPosition === 'answer') {
           expect(publicData.hiddenRow).toBe('answer');
-          expect(publicData.answerCells).toEqual(['?']);
+          // A box for every digit, lined up under the numbers; no digit shown.
+          expect(publicData.answerCells).toHaveLength(publicData.columns.length);
+          expect(publicData.answerCells.join('')).toBe('?'.repeat(String(source.answer).length));
         } else if (source.missingPosition === 'internal_digit') {
           // A digit target keeps the rest of the row visible.
           expect(publicData.hiddenRow).toBeNull();

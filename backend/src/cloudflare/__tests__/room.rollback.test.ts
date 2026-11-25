@@ -388,7 +388,8 @@ describe('room command recovery after a failed durable commit', () => {
     expect(write).toHaveBeenCalledTimes(1);
     expect(priors).toHaveBeenCalledWith(['synthetic-player-1']);
     const stored = values.get('room') as StoredRoom;
-    expect(stored.outboxIds).toEqual([]);
+    // The earlier answer is written; the new game's start record now waits its turn.
+    expect(stored.outboxIds).toEqual([`start:${stored.games[0].dbGameId}`]);
     // Turn order is shuffled at start, so find the learner by account.
     expect(stored.games[0].players.find((seat) => seat.playerId === 'synthetic-player-1')).toMatchObject({
       masteryStates: { Addition: 0.82 }, skillAttempts: { Addition: 6 },

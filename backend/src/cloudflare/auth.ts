@@ -2,12 +2,16 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import type { AuthResult, PublicPlayer } from '../features/auth/auth.types';
 import type { ClaimInput, GuestInput, SignInInput } from '../features/auth/auth.validation';
-import { CloudflareDatabase, type DatabasePlayer } from './database';
+import {
+  nextStudyStep, type CreateParticipantsInput, type FeedbackInput, type ParticipantSignInInput, type StudyStep,
+} from '../features/study/study';
+import { CloudflareDatabase, type DatabasePlayer, type ParticipantCard, type StudyOverview } from './database';
 import type { WorkerEnv } from './types';
 
 export type AuthDatabase = Pick<CloudflareDatabase,
   'findPlayerById' | 'findPlayerByUsername' | 'createGuest' | 'touchPlayer' |
-  'claimPlayer' | 'updateProfile'>;
+  'claimPlayer' | 'updateProfile' | 'createParticipants' | 'findParticipantByCode' | 'saveFeedback' |
+  'studyOverview' | 'createGroups' | 'moveParticipant' | 'studyFacts' | 'saveStudyRoom'>;
 
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number) {
@@ -20,7 +24,25 @@ export function toPublicPlayer(player: DatabasePlayer): PublicPlayer {
   return {
     id: player.id, displayName: player.displayName, avatar: player.avatar,
     role: player.role, isClaimed: player.isClaimed, username: player.username,
+    participantCode: player.participantCode ?? null, yearGroup: player.yearGroup ?? null,
   };
+}
+
+/** Compares every character, so the time taken does not reveal how many matched. */
+function sameKey(expected: string, given: string): boolean {
+  let difference = expected.length ^ given.length;
+  for (let i = 0; i < expected.length; i++) {
+    difference |= expected.charCodeAt(i) ^ (given.charCodeAt(i) || 0);
+  }
+  return difference === 0;
+}
+
+/**
+ * A study profile holds a code and nothing personal. A username, or a new
+ * display name, would put something a pupil typed into the database.
+ */
+function refuseForParticipant(player: DatabasePlayer | null): void {
+  if (player?.participantCode) throw new ApiError('A study profile cannot be changed', 403);
 }
 
 function existingPlayer(player: DatabasePlayer | null): DatabasePlayer {
@@ -103,6 +125,7 @@ export function createAuthService(
       return { player: toPublicPlayer(player), token: issueToken(player.id, env) };
     },
     async claim(playerId: string, data: ClaimInput): Promise<PublicPlayer> {
+      refuseForParticipant(await database.findPlayerById(playerId));
       const existing = await database.findPlayerByUsername(data.username);
       if (existing && existing.id !== playerId) {
         throw new ApiError('That username is already taken', 409);
@@ -131,7 +154,63 @@ export function createAuthService(
     async updateProfile(
       playerId: string, data: { displayName?: string; avatar?: string },
     ): Promise<PublicPlayer> {
+      // A participant may pick another token, but not store a name.
+      if (data.displayName !== undefined) refuseForParticipant(await database.findPlayerById(playerId));
       return toPublicPlayer(existingPlayer(await database.updateProfile(playerId, data)));
+    },
+    /** A pupil enters the study with the code and the four letters on their card. */
+    async participantSignIn(data: ParticipantSignInInput): Promise<AuthResult> {
+      const participant = await database.findParticipantByCode(data.code);
+      if (!participant?.accessKey || !sameKey(participant.accessKey, data.key)) {
+        throw new ApiError('Check the code and letters on your card', 401);
+      }
+      const updated = existingPlayer(await database.touchPlayer(participant.id));
+      return { player: toPublicPlayer(updated), token: issueToken(updated.id, env) };
+    },
+    /** A pupil's answers on the feedback screen after a study game. */
+    async saveFeedback(requester: PublicPlayer, data: FeedbackInput): Promise<void> {
+      if (!requester.participantCode) throw new ApiError('Feedback is for study participants', 403);
+      if (!(await database.saveFeedback(requester.id, data))) throw new ApiError('Game not found', 404);
+    },
+    /** Researchers only: make the next participants and return their cards. */
+    async createParticipants(requester: PublicPlayer, data: CreateParticipantsInput): Promise<ParticipantCard[]> {
+      if (requester.role !== 'ADMIN') throw new ApiError('Researchers only', 403);
+      return database.createParticipants(data.count, data.yearGroup);
+    },
+    async studyOverview(requester: PublicPlayer): Promise<StudyOverview> {
+      if (requester.role !== 'ADMIN') throw new ApiError('Researchers only', 403);
+      return database.studyOverview();
+    },
+    /** Researchers only: put the pupils who have no group into groups. */
+    async createGroups(requester: PublicPlayer, session: number): Promise<string[]> {
+      if (requester.role !== 'ADMIN') throw new ApiError('Researchers only', 403);
+      const codes = await database.createGroups(session);
+      if (!codes) throw new ApiError('Groups need 3 or 4 pupils each. That cannot be done with 1, 2 or 5 pupils.', 409);
+      return codes;
+    },
+    /** Researchers only: move one pupil; the move is logged. */
+    async moveParticipant(
+      requester: PublicPlayer, data: { participantCode: string; groupCode: string | null; note?: string },
+    ): Promise<void> {
+      if (requester.role !== 'ADMIN') throw new ApiError('Researchers only', 403);
+      if (!(await database.moveParticipant(data.participantCode, data.groupCode, data.note))) {
+        throw new ApiError('Pupil or group not found', 404);
+      }
+    },
+    /** What this pupil does next in the study. */
+    async studyStep(requester: PublicPlayer): Promise<StudyStep> {
+      const facts = requester.participantCode ? await database.studyFacts(requester.id) : null;
+      if (!facts) throw new ApiError('This page is for study participants', 403);
+      return nextStudyStep(facts);
+    },
+    /** The pupil who opens a group's classmates game tells the others which room it is. */
+    async announceStudyRoom(requester: PublicPlayer, roomCode: string): Promise<void> {
+      const facts = requester.participantCode ? await database.studyFacts(requester.id) : null;
+      const next = facts ? nextStudyStep(facts) : null;
+      if (next?.step !== 'GAME' || next.study.mode !== 'MULTI' || !next.isHost) {
+        throw new ApiError('Not your room to open', 403);
+      }
+      await database.saveStudyRoom(next.study.groupCode, next.study.orderPosition, roomCode);
     },
   };
 }

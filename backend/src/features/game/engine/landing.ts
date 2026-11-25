@@ -77,7 +77,8 @@ function resolveTaxTile(state: GameState, tileIndex: number): GameState {
 function resolveLuckyBreak(state: GameState, player: PlayerState): GameState {
   let reward: LuckyBreakReward;
 
-  if (Math.random() < LUCKY_BREAK_TOKEN_CHANCE) {
+  // Only one token can be held, so a player who has one gets cash instead.
+  if (!player.hasLevelUpToken && Math.random() < LUCKY_BREAK_TOKEN_CHANCE) {
     reward = { type: 'levelUpToken' };
   } else {
     const amount = LUCKY_BREAK_CASH_OPTIONS[Math.floor(Math.random() * LUCKY_BREAK_CASH_OPTIONS.length)];

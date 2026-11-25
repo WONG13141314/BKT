@@ -10,6 +10,7 @@ import {
   payBail,
   waitInJail,
   acknowledgeCard,
+  movePlayer,
   generateMasteryReport,
 } from '../game.engine';
 import { applyForgetting } from '../../../bkt/bkt.engine';
@@ -102,9 +103,17 @@ describe('Movement cards resolve where they land', () => {
     };
   }
 
-  it('resolves the destination when the card moved the player', () => {
+  it('shows the card move on the board, then resolves the destination without moving again', () => {
     const next = acknowledgeCard(drewCardThenMoved(1));
-    expect(next.turnPhase).toBe('RESOLVE_TILE');
+    // Screens walk the token first, so a duel or question cannot open before it moves.
+    expect(next.turnPhase).toBe('MOVING');
+    expect(next.cardMove).toBe(true);
+
+    const shown = movePlayer(next);
+    expect(shown.turnPhase).toBe('RESOLVE_TILE');
+    expect(shown.cardMove).toBe(false);
+    expect(shown.players[0].position).toBe(1);
+    expect(shown.players[0].money).toBe(next.players[0].money);
   });
 
   it('ends the turn normally when the card did not move anyone', () => {
@@ -219,5 +228,25 @@ describe('Mastery report', () => {
     // "needs work", which says nothing about the player.
     expect(report.bestSkill).toBe('Addition');
     expect(report.weakestSkill).toBe('Division');
+  });
+
+  it('counts only the answers given in this game', () => {
+    // A returning player: 6 Addition and 4 Subtraction answers in earlier games.
+    const state = initializeGameState('game_REPORT', [
+      { ...PLAYERS[0], attemptPriors: { Addition: 6, Subtraction: 4 } },
+      ...PLAYERS.slice(1),
+    ]);
+
+    const report = generateMasteryReport({
+      ...state.players[0],
+      // This game: two more Addition answers, no Subtraction.
+      skillAttempts: { ...state.players[0].skillAttempts, Addition: 8 },
+      masteryStates: { Addition: 0.7, Subtraction: 0.2, Multiplication: 0.1, Division: 0.1 },
+    });
+
+    const attempts = Object.fromEntries(report.skills.map((skill) => [skill.skillName, skill.totalAttempts]));
+    expect(attempts).toEqual({ Addition: 2, Subtraction: 0, Multiplication: 0, Division: 0 });
+    // Subtraction was not practised today, so it is not today's "next focus".
+    expect(report.weakestSkill).toBe('Addition');
   });
 });

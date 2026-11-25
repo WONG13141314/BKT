@@ -270,11 +270,24 @@ describe('Game Engine — Mathopoly', () => {
 
   describe('calculateFinalScores', () => {
     it('should calculate scores for all players', () => {
+      gameState.players.forEach((player, index) => { player.money = 1000 - index * 100; });
+
       const scores = calculateFinalScores(gameState);
 
       expect(scores).toHaveLength(4);
       expect(scores[0].rank).toBe(1);
       expect(scores[3].rank).toBe(4);
+    });
+
+    it('gives players with equal net worth the same rank', () => {
+      gameState.players[0].money = 900;
+      gameState.players[1].money = 900;
+      gameState.players[2].money = 500;
+      gameState.players[3].money = 100;
+
+      const scores = calculateFinalScores(gameState);
+
+      expect(scores.map((score) => score.rank)).toEqual([1, 1, 3, 4]);
     });
 
     it('should rank by net worth (cash + property value)', () => {

@@ -224,6 +224,19 @@ test('Cloudflare runtime preserves auth, multiplayer gameplay and durable recove
       assert.equal((await api('/api/auth/me')).status, 401);
     });
 
+    await t.test('repeated wrong PINs for one username must wait, without blocking anyone else', async () => {
+      const wrong = (username) => api('/api/auth/signin', { method: 'POST', body: { username, pin: '999999' } });
+      for (let attempt = 0; attempt < 5; attempt++) assert.equal((await wrong('limit_probe')).status, 401);
+      // The count follows the username however it is typed.
+      const blocked = await wrong('LIMIT_PROBE');
+      assert.equal(blocked.status, 429);
+      assert.match(blocked.data.message, /wait one minute/i);
+      assert.equal((await wrong('other_probe')).status, 401);
+      const host = await api('/api/auth/signin', { method: 'POST', body: { username: 'test_host', pin: '123456' } });
+      assert.equal(host.status, 200);
+      assert.equal(host.data.player.id, hostIdentity.player.id);
+    });
+
     await t.test('create/join follow gateway redirects; repeated actionId toggles readiness once', async () => {
       host = await connect(hostIdentity);
       second = await connect(guestIdentity);
@@ -556,6 +569,119 @@ test('Cloudflare runtime preserves auth, multiplayer gameplay and durable recove
       assertPublicState(restored);
       assert.equal((await api(`/api/games/${created.data.gameId}`, { token: first.token })).status, 200);
       assert.equal((await api(`/api/games/${created.data.gameId}`, { token: hostIdentity.token })).status, 403);
+    });
+
+    await t.test('a study game needs a participant and the right seats, and is on record from its start', async () => {
+      // A researcher account. The role is set in the database, as it will be for the real study.
+      const researcher = await guest('Researcher');
+      await fixture.postgres.query(`UPDATE players SET role = 'ADMIN' WHERE id = $1`, [researcher.player.id]);
+      const request = { method: 'POST', body: { count: 2, yearGroup: 5 } };
+      assert.equal((await api('/api/study/participants', { ...request, token: hostIdentity.token })).status, 403);
+      const created = await api('/api/study/participants', { ...request, token: researcher.token });
+      assert.equal(created.status, 201);
+      const [card, otherCard] = created.data.participants;
+      assert.match(card.participantCode, /^P\d{3}$/);
+      assert.notEqual(card.participantCode, otherCard.participantCode);
+      assert.equal(card.yearGroup, 5);
+
+      // A card key never contains 0, so this one is always wrong.
+      const wrongKey = await api('/api/auth/participant', { method: 'POST', body: { code: card.participantCode, key: '0000' } });
+      assert.equal(wrongKey.status, 401);
+      const pupil = await api('/api/auth/participant', { method: 'POST', body: { code: card.participantCode.toLowerCase(), key: card.accessKey } });
+      assert.equal(pupil.status, 200);
+      assert.equal(pupil.data.player.displayName, card.participantCode);
+      assert.equal(pupil.data.player.participantCode, card.participantCode);
+      assert.equal('accessKey' in pupil.data.player, false);
+      // A study profile cannot take a name or a username.
+      assert.equal((await api('/api/auth/me', { token: pupil.data.token, method: 'PATCH', body: { displayName: 'Aina' } })).status, 403);
+
+      const study = { mode: 'SOLO', groupCode: 'G01', groupSize: 3, session: 1, orderPosition: 1 };
+      const outsider = await connect(await guest('Outsider'));
+      let mark = outsider.mark();
+      outsider.send('room:create', { study });
+      assert.match((await outsider.wait('room:error', () => true, mark)).message, /Only study participants/);
+
+      const pupilClient = await connect(pupil.data);
+      mark = pupilClient.mark();
+      pupilClient.send('room:create', { study, nickname: 'Aina' });
+      const { code: studyCode } = await pupilClient.wait('room:created', () => true, mark);
+      const room = await pupilClient.wait('room:update', (update) => update.code === studyCode, mark);
+      assert.deepEqual(room.study, study);
+      assert.equal(room.maxPlayers, 3);
+      assert.equal(room.players[0].name, 'Aina');
+
+      // Nobody else sits down in a single-player study game.
+      mark = outsider.mark();
+      outsider.send('room:join', { code: studyCode });
+      assert.match((await outsider.wait('room:error', () => true, mark)).message, /for the study/);
+      const classmate = await api('/api/auth/participant', { method: 'POST', body: { code: otherCard.participantCode, key: otherCard.accessKey } });
+      const classmateClient = await connect(classmate.data);
+      mark = classmateClient.mark();
+      classmateClient.send('room:join', { code: studyCode, nickname: 'Ben' });
+      assert.match((await classmateClient.wait('room:error', () => true, mark)).message, /single-player/);
+
+      // The game starts only with as many bots as the pupil has group-mates.
+      mark = pupilClient.mark();
+      pupilClient.send('room:start');
+      assert.equal((await pupilClient.wait('room:error', () => true, mark)).message, 'This game needs 2 computer players.');
+      mark = pupilClient.mark();
+      pupilClient.send('room:add-bot', {});
+      pupilClient.send('room:add-bot', {});
+      await pupilClient.wait('room:update', (update) => update.players.length === 3, mark);
+
+      // No study game before the training round: both games start from its snapshot.
+      mark = pupilClient.mark();
+      pupilClient.send('room:start');
+      assert.equal((await pupilClient.wait('room:error', () => true, mark)).message, 'Everyone must finish the training round first.');
+      const training = (path, body) => api(path, { token: pupil.data.token, method: 'POST', body: body ?? {} });
+      assert.equal((await training('/api/study/training')).status, 200);
+      assert.equal((await api('/api/study/training', { token: hostIdentity.token, method: 'POST', body: {} })).status, 403);
+      let progress;
+      for (let asked = 0; asked < 12; asked++) {
+        const shown = await training('/api/study/training');
+        assert.equal(shown.data.done, asked);
+        assert.equal(shown.data.question.context, 'WARMUP');
+        assertNoAnswer(shown.data.question);
+        progress = await training('/api/study/training/answer', { challengeId: shown.data.question.id, selectedIndex: 0 });
+        assert.equal(progress.status, 200);
+        assert.equal(typeof progress.data.result.isCorrect, 'boolean');
+        // The same answer sent again is refused and not counted twice.
+        assert.equal((await training('/api/study/training/answer', { challengeId: shown.data.question.id, selectedIndex: 0 })).status, 409);
+      }
+      assert.equal(progress.data.complete, true);
+      assert.deepEqual((await training('/api/study/training')).data, { total: 12, done: 12, complete: true, question: null });
+      const warmup = await fixture.postgres.query(
+        `SELECT context, "gameId" FROM question_attempts WHERE "playerId" = $1`, [pupil.data.player.id]);
+      assert.equal(warmup.rows.length, 12);
+      assert.ok(warmup.rows.every((row) => row.context === 'WARMUP' && row.gameId === null));
+      const snapshots = await fixture.postgres.query('SELECT attempts FROM study_snapshots WHERE "playerId" = $1', [pupil.data.player.id]);
+      assert.deepEqual(snapshots.rows, [{ attempts: { Addition: 3, Subtraction: 3, Multiplication: 3, Division: 3 } }]);
+
+      mark = pupilClient.mark();
+      pupilClient.send('room:start');
+      await pupilClient.wait('game:start', () => true, mark);
+      const state = await pupilClient.state(`game_${studyCode}`);
+      assertPublicState(state);
+      assert.equal('study' in state, false, 'study settings must remain server-only');
+      assert.ok(state.players.every((player) => !('participantCode' in player)));
+      assert.equal(state.players.find((player) => !player.isBot).name, 'Aina');
+
+      // The game is saved at its start, by code, with nothing the pupil typed.
+      await roomTest(studyCode, 'flush', {});
+      const games = await fixture.postgres.query(
+        'SELECT status, "isStudy", mode, "groupCode", "groupSize", session, "orderPosition", "endReason" FROM games WHERE "roomCode" = $1', [studyCode]);
+      assert.deepEqual(games.rows, [{
+        status: 'PLAYING', isStudy: true, mode: 'SOLO', groupCode: 'G01', groupSize: 3, session: 1, orderPosition: 1, endReason: null,
+      }]);
+      const seats = await fixture.postgres.query(
+        'SELECT seat.name, seat."isBot" FROM game_players seat JOIN games game ON game.id = seat."gameId" WHERE game."roomCode" = $1', [studyCode]);
+      assert.equal(seats.rows.length, 3);
+      assert.equal(seats.rows.find((seat) => !seat.isBot).name, card.participantCode);
+      const stored = JSON.stringify([
+        (await fixture.postgres.query('SELECT * FROM players')).rows,
+        (await fixture.postgres.query('SELECT * FROM game_players')).rows,
+      ]);
+      assert.equal(stored.includes('Aina'), false, 'a typed name must never reach the database');
     });
 
     await t.test('invalid JWT explicitly reports connect_error and closes with 4401', async () => {

@@ -3,6 +3,7 @@ import { toPublicChallenge } from '../features/game/challenge.public';
 import { toPublicGameState } from '../features/game/game.public';
 import { hintsRemaining } from '../features/game/game.engine';
 import type { DuelState, FinalScore, GameState, MasteryReport, PublicDuelState } from '../features/game/game.types';
+import type { FeedbackForm } from '../features/study/study';
 
 function getSocketRoom(gameId: string): string {
   return `room:${gameId.replace('game_', '')}`;
@@ -123,12 +124,29 @@ export function publishGameRecoveryToSocket(
   }
 }
 
+/**
+ * The feedback screen a pupil fills in after a study game, or null when there
+ * is none to show: a normal game, or someone who was not a pupil in this one.
+ * It is sent however the game ended, so an early end still collects feedback.
+ */
+export function feedbackFormFor(state: GameState, accountId: string | undefined): FeedbackForm | null {
+  if (!state.study || !accountId) return null;
+  const seat = state.players.find((player) => !player.isBot && player.playerId === accountId);
+  if (!seat?.participantCode) return null;
+  return {
+    gameRef: state.dbGameId,
+    skills: [...(seat.skillsAsked ?? [])],
+    askPreference: state.study.orderPosition === 2,
+  };
+}
+
 /** Sends the public scores and only the caller's private learning report. */
 export function publishFinishedToSocket(
   socket: Socket,
-  _state: GameState,
+  state: GameState,
   scores: FinalScore[],
   report: MasteryReport | null
 ): void {
-  socket.emit('game:finished', { scores, masteryReport: report });
+  const feedback = feedbackFormFor(state, socket.data?.player?.id);
+  socket.emit('game:finished', { scores, masteryReport: report, ...(feedback ? { feedback } : {}) });
 }

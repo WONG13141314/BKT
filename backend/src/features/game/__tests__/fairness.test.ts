@@ -6,6 +6,7 @@ import {
   resolveDuel,
   resolveTileEvent,
   processCardChallengeAnswer,
+  acknowledgeCard,
   buyPropertyFullPrice,
   purchaseQuote,
 } from '../game.engine';
@@ -17,7 +18,7 @@ import { gameService } from '../../../test/game.service';
 import { registerLobbyHandlers, roomManager } from '../../../test/socket.runtime';
 import { SocketPresence } from '../../../sockets/presence.manager';
 import { makeServer, makeSocket } from '../../../sockets/__tests__/socket.harness';
-import { LANDLORD_BONUS } from '../game.constants';
+import { DUPLICATE_TOKEN_CASH, LANDLORD_BONUS } from '../game.constants';
 import type { GameState } from '../game.types';
 
 const PLAYERS = [
@@ -47,6 +48,8 @@ describe('turn order', () => {
   });
 
   it('starts a lobby game in shuffled order rather than join order', async () => {
+    // A started game arms its opening timer; fake timers stop it outliving the test.
+    jest.useFakeTimers();
     // Fisher-Yates with random() = 0 moves the host from the front.
     jest.spyOn(Math, 'random').mockReturnValue(0);
     const host = makeSocket({ player: { id: 'order-host', displayName: 'Host', avatar: 'ship' } });
@@ -64,6 +67,8 @@ describe('turn order', () => {
     expect(seats[0].playerId).not.toBe('order-host');
     expect(seats.map((seat) => seat.order)).toEqual([0, 1]);
     gameService.removeGame(`game_${room.code}`);
+    jest.clearAllTimers();
+    jest.useRealTimers();
     roomManager.removePlayer('order-host');
   });
 });
@@ -179,5 +184,78 @@ describe('purchase discounts', () => {
   it('still applies the token to a full-price purchase', () => {
     expect(purchaseQuote(buying(120, true))).toEqual({ price: 84, usesDiscountToken: true });
     expect(purchaseQuote(buying(120, false))).toEqual({ price: 120, usesDiscountToken: false });
+  });
+});
+
+describe('a token the player already holds', () => {
+  const landOn = (state: GameState, tileIndex: number): GameState => ({
+    ...state,
+    turnPhase: 'RESOLVE_TILE',
+    players: state.players.map((player, index) => index === 0 ? { ...player, position: tileIndex } : player),
+  });
+  const holding = (tokens: Partial<GameState['players'][number]>): GameState => {
+    const base = initializeGameState('game_TOKEN', PLAYERS);
+    return { ...base, players: base.players.map((player, index) => index === 0 ? { ...player, ...tokens } : player) };
+  };
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('pays cash for a second Level Up token from a luck card instead of doing nothing', () => {
+    const state = holding({ hasLevelUpToken: true });
+    const drawn: GameState = {
+      ...state,
+      turnPhase: 'CARD_DRAW',
+      pendingTileEvent: { type: 'CHALLENGE_CARD', tileIndex: 0, tileName: 'Challenge Card', card: getCardById(7)!, cardPending: true },
+    };
+
+    const done = acknowledgeCard(drawn);
+
+    expect(done.players[0].hasLevelUpToken).toBe(true);
+    expect(done.players[0].money).toBe(state.players[0].money + DUPLICATE_TOKEN_CASH);
+  });
+
+  it('still gives the token to a player who has none', () => {
+    const state = holding({});
+    const drawn: GameState = {
+      ...state,
+      turnPhase: 'CARD_DRAW',
+      pendingTileEvent: { type: 'CHALLENGE_CARD', tileIndex: 0, tileName: 'Challenge Card', card: getCardById(7)!, cardPending: true },
+    };
+
+    const done = acknowledgeCard(drawn);
+
+    expect(done.players[0].hasLevelUpToken).toBe(true);
+    expect(done.players[0].money).toBe(state.players[0].money);
+  });
+
+  it('pays cash, and says so, for a second Rent Shield won on a math card', () => {
+    const challenge = makePrivateChallenge({ startedAt: 1_000, timeLimit: 20 });
+    const state = holding({ hasRentShield: true });
+    const open: GameState = {
+      ...state,
+      turnPhase: 'CARD_MATH_CHALLENGE',
+      currentChallenge: challenge,
+      pendingTileEvent: { type: 'CHALLENGE_CARD', tileIndex: 3, tileName: 'Challenge Card', card: getCardById(10)! },
+    };
+
+    const { newState, result } = processCardChallengeAnswer(open, challenge.correctIndex, 2_000);
+
+    expect(newState.players[0].hasRentShield).toBe(true);
+    expect(newState.players[0].money).toBe(state.players[0].money + DUPLICATE_TOKEN_CASH);
+    expect(result.reward.description).toContain('already have');
+    expect(result.reward.description).toContain(`RM${DUPLICATE_TOKEN_CASH}`);
+  });
+
+  it('never rolls a second Level Up token on Lucky Break', () => {
+    // 0 is below the token chance, so a player without a token would get one.
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    const luckyBreak = BOARD_TILES.find((tile) => tile.type === 'LUCKY_BREAK')!.index;
+
+    const first = resolveTileEvent(landOn(holding({}), luckyBreak));
+    const second = resolveTileEvent(landOn(holding({ hasLevelUpToken: true }), luckyBreak));
+
+    expect(first.pendingTileEvent?.luckyBreakReward?.type).toBe('levelUpToken');
+    expect(second.pendingTileEvent?.luckyBreakReward?.type).toBe('cash');
+    expect(second.players[0].money).toBeGreaterThan(holding({}).players[0].money);
   });
 });

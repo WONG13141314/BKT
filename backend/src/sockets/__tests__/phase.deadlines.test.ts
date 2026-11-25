@@ -20,6 +20,8 @@ describe('phase deadlines', () => {
     ['END_TURN', false, 10_000],
     ['END_TURN', true, 30_000],
     ['MOVING', false, 12_000],
+    ['CARD_DRAW', false, 30_000],
+    ['JAIL_DECISION', false, 30_000],
   ] as const)('uses the approved %s deadline', (phase, canBuild, expected) => {
     const state = makeGameState({ turnPhase: phase });
 
@@ -27,7 +29,7 @@ describe('phase deadlines', () => {
   });
 
   it('does not assign a deadline to an unlisted phase', () => {
-    const state = makeGameState({ turnPhase: 'CARD_DRAW' });
+    const state = makeGameState({ turnPhase: 'CARD_MATH_CHALLENGE' });
 
     expect(getPhaseDeadline(state, NOW, { canBuild: false })).toBeNull();
   });

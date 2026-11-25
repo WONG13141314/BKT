@@ -7,6 +7,7 @@ import { SKILL_NAMES, STARTING_MONEY, MAX_ROUNDS } from '../game.constants';
 import { BOARD_TILES, initializeProperties } from '../board.config';
 import { createShuffledDeck } from '../card.deck';
 import { INITIAL_MASTERY } from '../../../bkt/bkt.defaults';
+import type { StudySettings } from '../../study/study';
 
 export interface GamePlayerSeed {
   id: string;
@@ -17,6 +18,8 @@ export interface GamePlayerSeed {
   order: number;
   isBot?: boolean;
   botDifficulty?: 'easy' | 'medium' | 'hard';
+  /** Study participants only; saved in place of the name. */
+  participantCode?: string;
   /**
    * Mastery carried over from this player's previous sessions, keyed by skill
    * name. Absent skills fall back to `INITIAL_MASTERY`, so a first-time player
@@ -34,12 +37,14 @@ export interface GamePlayerSeed {
 export function initializeGameState(
   gameId: string,
   players: GamePlayerSeed[],
-  dbGameId: string = randomUUID()
+  dbGameId: string = randomUUID(),
+  study?: StudySettings
 ): GameState {
   const playerStates: PlayerState[] = players.map((p) => ({
     id: p.id,
     playerId: p.playerId,
     name: p.name,
+    ...(p.participantCode ? { participantCode: p.participantCode } : {}),
     position: 0,
     money: STARTING_MONEY,
     color: p.color,
@@ -58,6 +63,9 @@ export function initializeGameState(
       SKILL_NAMES.map((s) => [s, p.masteryPriors?.[s] ?? INITIAL_MASTERY])
     ),
     skillAttempts: Object.fromEntries(
+      SKILL_NAMES.map((s) => [s, p.attemptPriors?.[s] ?? 0])
+    ),
+    skillAttemptsAtStart: Object.fromEntries(
       SKILL_NAMES.map((s) => [s, p.attemptPriors?.[s] ?? 0])
     ),
     consecutiveFailures: Object.fromEntries(SKILL_NAMES.map((s) => [s, 0])),
@@ -96,5 +104,6 @@ export function initializeGameState(
     challengeCardIndex: 0,
     gameStartTime: Date.now(),
     isFinalRound: false,
+    ...(study ? { study } : {}),
   };
 }

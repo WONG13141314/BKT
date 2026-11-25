@@ -9,6 +9,9 @@ export const PHASE_TIMEOUTS = {
   /** Reading the deed and choosing; 20s proved tight in a playtest. */
   buy: 30_000,
   build: 30_000,
+  /** Reading a drawn Challenge Card, or choosing how to leave jail. Both waited 90s before. */
+  card: 30_000,
+  jail: 30_000,
   endTurn: 10_000,
   movementFallback: 12_000,
   /** Answer card shown before a roll that follows a graded answer (Math Escape). */
@@ -34,6 +37,10 @@ export function getPhaseDeadline(
       return now + (options.canBuild ? PHASE_TIMEOUTS.build : PHASE_TIMEOUTS.endTurn);
     case 'MOVING':
       return now + PHASE_TIMEOUTS.movementFallback;
+    case 'CARD_DRAW':
+      return now + PHASE_TIMEOUTS.card;
+    case 'JAIL_DECISION':
+      return now + PHASE_TIMEOUTS.jail;
     default:
       return null;
   }

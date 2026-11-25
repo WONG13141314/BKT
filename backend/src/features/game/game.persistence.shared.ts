@@ -1,8 +1,11 @@
 // Runtime-independent research row construction for the Cloudflare game runtime.
 import { QUESTION_TIMING_POLICY_VERSION } from './game.constants';
 import { getAdjustedParams } from '../../bkt/bkt.selector';
+import { BKT_PARAMS_VERSION } from '../../bkt/bkt.defaults';
+import { QUESTION_CONTENT_VERSION } from '../../bkt/question.generator';
 import { predictCorrectProbability } from '../../bkt/bkt.engine';
-import type { PlayerState } from './game.types';
+import type { GameState, PlayerState } from './game.types';
+import type { GameEndReason } from '../study/study';
 import type { AttemptRecord } from './game.persistence.types';
 
 /**
@@ -22,8 +25,29 @@ function predictPCorrect(pMastery: number, difficulty: 1 | 2 | 3): number {
 
 
 /** Bots and autopilot turns are not learner evidence. */
-export function isRecordablePlayer(player: PlayerState): boolean {
+export function isRecordablePlayer(player: Pick<PlayerState, 'isBot' | 'autopilot'>): boolean {
   return !player.isBot && player.autopilot !== true;
+}
+
+/**
+ * The name written to the database for a seat. A study participant is saved by
+ * code: the name the pupil typed is for the screen only and must not be stored.
+ */
+export function savedSeatName(player: PlayerState): string {
+  return player.participantCode ?? player.name;
+}
+
+/**
+ * Why a finished game stopped.
+ *
+ * A game is never cut short when pupils leave: bots take the empty seats and
+ * play it out. If no pupil was present at the end, the result is the bots' and
+ * not the pupils', so the game is recorded as DISCONNECTED.
+ */
+export function gameEndReason(state: GameState): GameEndReason {
+  const pupils = state.players.filter((player) => !player.isBot);
+  if (pupils.length > 0 && pupils.every((player) => player.autopilot === true)) return 'DISCONNECTED';
+  return state.endReason ?? 'FINISHED';
 }
 
 
@@ -51,6 +75,10 @@ export function buildAttemptData(
     // a server-side research table and needs the exact item that was shown.
     questionData: {
       ...challenge.questionData,
+      // Which question bank and which BKT parameters scored this attempt, so
+      // data from before a change can be told apart in analysis.
+      contentVersion: QUESTION_CONTENT_VERSION,
+      bktParamsVersion: BKT_PARAMS_VERSION,
       timingPolicy: {
         version: QUESTION_TIMING_POLICY_VERSION,
         timeLimitSeconds: challenge.timeLimit,

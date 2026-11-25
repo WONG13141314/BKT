@@ -32,6 +32,21 @@ enum GameStatus {
   ABANDONED
 }
 
+/// Who a pupil plays against in a study game: computer opponents or classmates.
+enum GameMode {
+  SOLO
+  MULTI
+}
+
+/// Why a game stopped. A row still at PLAYING with no reason never reached its
+/// end (the room was lost), and counts as an interrupted game.
+enum GameEndReason {
+  FINISHED     // The last round was played, or one player was left
+  TIME_UP      // The wall-clock cap ended it early
+  DISCONNECTED // No pupil was present at the end; bots played it out
+  ERROR        // The server could not continue
+}
+
 // ============================================
 // Identity
 //
@@ -51,13 +66,25 @@ model Player {
   pinHash   String?
   isClaimed Boolean @default(false)
 
+  // Study participants only. The row holds a code (P001…), never a name: for a
+  // participant `displayName` is the code too, and the name a pupil types stays
+  // in the game room's memory. `accessKey` is the short key on the pupil's
+  // printed card, so a stranger who guesses a code cannot join the study.
+  participantCode String? @unique
+  accessKey       String?
+  yearGroup       Int? // 4, 5 or 6
+  groupCode       String? // The pupil's study group (G01…); changes are logged in StudyGroupChange
+
   createdAt  DateTime @default(now())
   lastSeenAt DateTime @default(now())
 
   masteryStates    MasteryState[]
   questionAttempts QuestionAttempt[]
   gamePlayers      GamePlayer[]
+  studySnapshot    StudySnapshot?
+  studyFeedback    StudyFeedback[]
 
+  @@index([groupCode])
   @@map("players")
 }
 
@@ -140,7 +167,8 @@ model QuestionAttempt {
 // ============================================
 // Match history
 //
-// A finished-game snapshot for the profile page. Not a live mirror of game state.
+// One row per game, written when the game starts and completed when it ends, so
+// a game that was interrupted is still on record. Not a live mirror of game state.
 // ============================================
 
 model Game {
@@ -149,12 +177,22 @@ model Game {
   status    GameStatus @default(PLAYING)
   round     Int        @default(0)
   maxRounds Int        @default(12)
-  createdAt DateTime   @default(now())
+  createdAt DateTime   @default(now()) // When the game started
   endedAt   DateTime?
+  endReason GameEndReason?
+
+  // Study games only (null for normal play).
+  isStudy       Boolean   @default(false)
+  mode          GameMode?
+  groupCode     String? // G01…
+  groupSize     Int? // 3 or 4
+  session       Int? // The class session this game belongs to
+  orderPosition Int? // 1 = the pupil's first study game, 2 = the second
 
   players GamePlayer[]
 
   @@index([roomCode])
+  @@index([groupCode])
   @@map("games")
 }
 
@@ -174,9 +212,103 @@ model GamePlayer {
   totalCorrect   Int  @default(0)
   totalQuestions Int  @default(0)
 
+  /// True when a bot was playing this pupil's seat as the game ended.
+  awayAtEnd Boolean @default(false)
+
   game   Game    @relation(fields: [gameId], references: [id], onDelete: Cascade)
   player Player? @relation(fields: [playerId], references: [id], onDelete: SetNull)
 
   @@unique([gameId, turnOrder])
   @@map("game_players")
+}
+
+// ============================================
+// Study
+// ============================================
+
+/// What the game believed about a pupil at the end of the training round.
+///
+/// Both of the pupil's study games start from this, not from the latest
+/// mastery, so the two modes begin from the same estimates. It is written once
+/// and never updated.
+model StudySnapshot {
+  id       String @id @default(uuid())
+  playerId String @unique
+
+  mastery         Json // skill name → P(L)
+  attempts        Json // skill name → independent answers in the training round
+  responseTimesMs Json // answer times in the training round, for the shadow bots
+
+  createdAt DateTime @default(now())
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@map("study_snapshots")
+}
+
+/// What one pupil said about one study game, on the screen shown before the results.
+///
+/// The engagement score for RQ2 is the mean of the four `enjoy` items. One row
+/// per pupil per game: the first answer is kept.
+model StudyFeedback {
+  id       String @id @default(uuid())
+  gameId   String // `Game.id`
+  playerId String
+
+  itemsVersion String // Which wording of the four items was on screen
+  enjoy1       Int // 1 (not at all true) to 5 (very true)
+  enjoy2       Int
+  enjoy3       Int
+  enjoy4       Int
+  playAgain    String // YES / MAYBE / NO
+  ratings      Json // skill name → TOO_EASY / JUST_RIGHT / TOO_HARD, for skills asked in this game
+  preference   String? // SOLO / MULTI / SAME; asked after the second game only
+
+  createdAt DateTime @default(now())
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([gameId, playerId])
+  @@map("study_feedback")
+}
+
+/// One study group: three or four pupils who play the classmates game together.
+model StudyGroup {
+  code      String   @id // G01…
+  session   Int // The class session the group plays in
+  firstMode GameMode // The mode of the group's first game; play order is balanced across groups
+  createdAt DateTime @default(now())
+
+  @@map("study_groups")
+}
+
+/// The room a group's classmates game is played in, so every member finds it.
+model StudyRoom {
+  groupCode     String
+  orderPosition Int
+  roomCode      String
+  createdAt     DateTime @default(now())
+
+  @@id([groupCode, orderPosition])
+  @@map("study_rooms")
+}
+
+/// A pupil moved between groups by the teacher or researcher, for the record.
+model StudyGroupChange {
+  id              String   @id @default(uuid())
+  participantCode String
+  fromGroup       String?
+  toGroup         String?
+  note            String?
+  createdAt       DateTime @default(now())
+
+  @@map("study_group_changes")
+}
+
+/// The last number handed out for each kind of study code ("participant", "group").
+model StudyCounter {
+  name  String @id
+  value Int    @default(0)
+
+  @@map("study_counters")
 }

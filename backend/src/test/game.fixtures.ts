@@ -17,8 +17,7 @@ export function makePrivateChallenge(overrides: Partial<MathChallenge> = {}): Ma
     difficulty: 1,
     questionData: {
       type: 'column', operation: '+', topNumber: 1, bottomNumber: 1,
-      placeValues: { tens: { top: 0, bottom: 0 }, ones: { top: 1, bottom: 1 } },
-      answer: 2, hasRegrouping: false, answerDigits: { tens: 0, ones: 2 },
+      answer: 2, regroupings: 0, hasRegrouping: false,
       missingPosition: 'answer',
     },
     text: '1 + 1 = ?',

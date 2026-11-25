@@ -2,9 +2,10 @@ import type { RealtimeServer as Server, RealtimeSocket as Socket } from './realt
 import { shuffleTurnOrder, type RoomManager } from './lobby.manager';
 import { assignTokens } from '../features/game/game.tokens';
 import { defaultTimerScheduler, type TimerScheduler } from './runtime.scheduler';
-import type { GameService } from '../features/game/game.runtime';
+import { GameStartError, type GameService } from '../features/game/game.runtime';
 import type { GameState } from '../features/game/game.types';
 import { SocketPresence } from './presence.manager';
+import { screenName, studySettingsSchema, type StudySettings } from '../features/study/study';
 
 /** A lobby seat survives a brief network interruption before it is released. */
 export const LOBBY_RECONNECT_GRACE_MS = 60_000;
@@ -18,8 +19,35 @@ export interface LobbyHandlersRuntimeOptions {
   presence?: SocketPresence;
   scheduler?: TimerScheduler;
   publishGameStart: (io: Server, state: GameState) => void;
+  /** Called once a game has really started, so it is on record even if it never ends. */
+  recordGameStart?: (state: GameState) => void;
   /** Keep join order instead of shuffling turns. Fixed-order test runtimes only. */
   fixedTurnOrder?: boolean;
+}
+
+/** The profile fields a lobby seat is built from. */
+interface SeatProfile {
+  displayName: string;
+  participantCode?: string | null;
+}
+
+/**
+ * The name a seat shows. A study participant has no saved name, so the one
+ * they typed for this visit is used and kept in the room only.
+ */
+export function seatName(profile: SeatProfile, typed: unknown): string {
+  return profile.participantCode ? screenName(typed, profile.participantCode) : profile.displayName;
+}
+
+/** Study settings sent with `room:create`, checked. `study` is absent for a normal room. */
+export function readStudyRequest(
+  profile: SeatProfile, requested: unknown,
+): { study?: StudySettings; error?: string } {
+  if (requested === undefined || requested === null) return {};
+  if (!profile.participantCode) return { error: 'Only study participants can open a study room.' };
+  const parsed = studySettingsSchema.safeParse(requested);
+  if (!parsed.success) return { error: 'This study game is not set up correctly. Ask your teacher for help.' };
+  return { study: parsed.data };
 }
 
 export function createLobbyHandlersRuntime(options: LobbyHandlersRuntimeOptions) {
@@ -74,7 +102,8 @@ export function createLobbyHandlersRuntime(options: LobbyHandlersRuntimeOptions)
     presence: SocketPresence = defaultPresence
   ) => {
     const playerId = socket.data.player.id;
-    const playerName = socket.data.player.displayName;
+    const profile: SeatProfile = socket.data.player;
+    const participantCode: string | null = socket.data.player.participantCode ?? null;
     const playerAvatar = socket.data.player.avatar;
 
     function handleLeave(): void {
@@ -92,13 +121,20 @@ export function createLobbyHandlersRuntime(options: LobbyHandlersRuntimeOptions)
       queueLobbyRemoval(io, code, playerId, presence);
     }
 
-    // Host creates a new room
-    socket.on('room:create', () => {
+    // Host creates a new room. `study` (participants only) makes it a study room.
+    socket.on('room:create', (data: { study?: unknown; nickname?: unknown } = {}) => {
+      const request = readStudyRequest(profile, data?.study);
+      if (request.error) {
+        socket.emit('room:error', { message: request.error });
+        return;
+      }
       const previousRoom = roomManager.getRoomForPlayer(playerId);
       if (previousRoom) cancelPendingLobbyRemoval(previousRoom.code, playerId);
       let room;
       try {
-        room = roomManager.createRoom(playerId, playerName, playerAvatar);
+        room = roomManager.createRoom(playerId, seatName(profile, data?.nickname), playerAvatar, {
+          study: request.study, participantCode,
+        });
       } catch (error) {
         socket.emit('room:error', { message: error instanceof Error ? error.message : 'Unable to create room.' });
         return;
@@ -111,10 +147,12 @@ export function createLobbyHandlersRuntime(options: LobbyHandlersRuntimeOptions)
     });
 
     // Player joins an existing room by code
-    socket.on('room:join', (data: { code: string }) => {
+    socket.on('room:join', (data: { code: string; nickname?: unknown }) => {
       const previousRoom = roomManager.getRoomForPlayer(playerId);
       if (previousRoom) cancelPendingLobbyRemoval(previousRoom.code, playerId);
-      const { room, error } = roomManager.joinRoom(data.code, playerId, playerName, playerAvatar);
+      const { room, error } = roomManager.joinRoom(
+        data.code, playerId, seatName(profile, data?.nickname), playerAvatar, { participantCode },
+      );
 
       if (!room) {
         socket.emit('room:error', { message: error });
@@ -239,8 +277,9 @@ export function createLobbyHandlersRuntime(options: LobbyHandlersRuntimeOptions)
         return;
       }
 
-      if (!roomManager.canStartGame(room.code)) {
-        socket.emit('room:error', { message: 'Need at least 2 players (human or bot) and all humans must be ready.' });
+      const problem = roomManager.startProblem(room.code);
+      if (problem) {
+        socket.emit('room:error', { message: problem });
         return;
       }
 
@@ -264,6 +303,7 @@ export function createLobbyHandlersRuntime(options: LobbyHandlersRuntimeOptions)
         order: idx,
         isBot: p.isBot,
         botDifficulty: p.botDifficulty,
+        participantCode: p.participantCode,
       }));
 
       const hasReservedRoster = () => {
@@ -274,7 +314,7 @@ export function createLobbyHandlersRuntime(options: LobbyHandlersRuntimeOptions)
       };
 
       try {
-        const state = await gameService.createGame(gameId, gamePlayers);
+        const state = await gameService.createGame(gameId, gamePlayers, startingRoom.study);
         if (!hasReservedRoster()) {
           gameService.removeGame(gameId);
           roomManager.cancelStart(startingRoom.code);
@@ -290,9 +330,12 @@ export function createLobbyHandlersRuntime(options: LobbyHandlersRuntimeOptions)
         publishGameStartTransition(io, state);
         io.to(socketRoom).emit('game:start', { roomCode: startingRoom.code });
         roomManager.setRoomStatus(startingRoom.code, 'playing');
-      } catch {
+        options.recordGameStart?.(state);
+      } catch (error) {
         roomManager.cancelStart(startingRoom.code);
-        socket.emit('room:error', { message: 'Unable to start the game. Please try again.' });
+        socket.emit('room:error', {
+          message: error instanceof GameStartError ? error.message : 'Unable to start the game. Please try again.',
+        });
       }
     });
 

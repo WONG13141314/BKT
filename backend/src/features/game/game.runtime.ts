@@ -45,6 +45,15 @@ import { executeBotStep, isBotControlled, submitBotDuelAnswers, type BotStep } f
 import type { GamePersistencePort, GameStateStore } from './game.persistence.types';
 import { RECENT_SKILL_HISTORY_LIMIT } from '../../bkt/bkt.selector';
 import { SKILL_NAMES, type SkillName } from './game.constants';
+import type { StudySettings } from '../study/study';
+
+/** A game that may not start yet. Its message is written for the players' screen. */
+export class GameStartError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GameStartError';
+  }
+}
 
 export interface GameRuntimeOptions {
   stateStore?: GameStateStore;
@@ -54,7 +63,7 @@ export interface GameRuntimeOptions {
 /** Builds the unchanged game rules around state and persistence owned by one runtime. */
 export function createGameService(options: GameRuntimeOptions) {
   const activeGames = options.stateStore ?? new Map<string, GameState>();
-  const { loadMasteryPriorsAfterWrites, newGameId, recordAttempt } = options.persistence;
+  const { loadMasteryPriorsAfterWrites, loadStudySnapshots, newGameId, recordAttempt } = options.persistence;
 
   /** Backward-compatible state boundary for sessions persisted by older releases. */
   function normalizeRestoredState(state: GameState): GameState {
@@ -171,17 +180,26 @@ export function createGameService(options: GameRuntimeOptions) {
   const gameService = {
     // ---- Lifecycle ----
 
-    createGame: async (gameId: string, players: GamePlayerSeed[]): Promise<GameState> => {
+    createGame: async (gameId: string, players: GamePlayerSeed[], study?: StudySettings): Promise<GameState> => {
       // Resume each returning player's BKT chain. Bots have no Player row.
       const humanIds = players.filter((p) => !p.isBot).map((p) => p.playerId);
-      const priors = await loadMasteryPriorsAfterWrites(humanIds);
+      // A study game starts from the training-round snapshot instead: both of a
+      // pupil's games then begin from the same estimates, with nothing forgotten
+      // and nothing learnt in the other game mixed in.
+      const fromSnapshot = study && loadStudySnapshots;
+      const priors = fromSnapshot
+        ? await loadStudySnapshots(humanIds)
+        : await loadMasteryPriorsAfterWrites(humanIds);
+      if (fromSnapshot && humanIds.some((id) => !priors.has(id))) {
+        throw new GameStartError('Everyone must finish the training round first.');
+      }
 
       const seeded = players.map((p) => {
         const prior = p.isBot ? undefined : priors.get(p.playerId);
         return { ...p, masteryPriors: prior?.mastery, attemptPriors: prior?.attempts };
       });
 
-      const state = initializeGameState(gameId, seeded, newGameId());
+      const state = initializeGameState(gameId, seeded, newGameId(), study);
       activeGames.set(gameId, state);
       return state;
     },
@@ -321,7 +339,7 @@ export function createGameService(options: GameRuntimeOptions) {
 
     buildHouse: (gameId: string, tileIndex: number): GameState | null => {
       const state = activeGames.get(gameId);
-      if (!state || state.turnPhase !== 'END_TURN') return null;
+      if (!state || state.phase !== 'PLAYING' || state.turnPhase !== 'END_TURN') return null;
 
       const newState = buildHouse(state, tileIndex);
       if (newState === state) return null;
@@ -480,7 +498,8 @@ export function createGameService(options: GameRuntimeOptions) {
 
     endTurn: (gameId: string): GameState | null => {
       const state = activeGames.get(gameId);
-      if (!state || state.turnPhase !== 'END_TURN') return null;
+      // A finished game keeps END_TURN as its last phase; it has no next turn.
+      if (!state || state.phase !== 'PLAYING' || state.turnPhase !== 'END_TURN') return null;
 
       const newState = endTurn(state);
       activeGames.set(gameId, newState);

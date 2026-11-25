@@ -101,6 +101,9 @@ export function rememberIssuedQuestion(player: PlayerState, challenge: MathChall
       ...(player.recentIssuedSkills ?? []),
       challenge.skillName,
     ].slice(-RECENT_SKILL_HISTORY_LIMIT),
+    skillsAsked: (player.skillsAsked ?? []).includes(challenge.skillName)
+      ? player.skillsAsked
+      : [...(player.skillsAsked ?? []), challenge.skillName],
     lastQuestionDifficulty: {
       ...player.lastQuestionDifficulty,
       [challenge.skillName]: challenge.difficulty,

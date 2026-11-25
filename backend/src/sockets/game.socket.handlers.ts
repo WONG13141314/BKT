@@ -68,8 +68,10 @@ export function registerGameSocketHandlers(
   /** Confirms the caller is the active player and returns the live state. */
   function validateTurn(gameId: string): GameState | null {
     const state = gameService.getGameSync(gameId);
-    // Nobody acts before the opening hands out the first turn.
-    if (!state || state.opening) return null;
+    // Nobody acts before the opening hands out the first turn, or once the game
+    // is over: a finished state still reads END_TURN, and a late build or end
+    // turn would change the scores after they were saved.
+    if (!state || state.opening || state.phase !== 'PLAYING') return null;
 
     const activePlayer = state.players[state.currentPlayerIndex];
     if (activePlayer.playerId !== playerId) {

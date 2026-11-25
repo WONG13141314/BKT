@@ -5,7 +5,7 @@
 // grades against it. Clients receive the `PublicMathChallenge` produced here,
 // which contains no answer in any form. Two rules drive the whole file:
 //
-//   1. The target value is replaced by '?'.
+//   1. The target value is replaced by '?' (one '?' for each digit of a whole answer).
 //   2. Nothing downstream of the target is rendered — in long division the
 //      later steps would let you solve backwards for the hidden value.
 // ============================================
@@ -28,7 +28,15 @@ import { buildQuestionHint } from '../../bkt/hints';
 const HIDDEN: DigitCell = '?';
 const BLANK: DigitCell = '';
 
+/** Every place a column layout can show, widest first. */
+const COLUMN_PLACES: ColumnPlace[] = [
+  'hundred_thousands', 'ten_thousands', 'thousands', 'hundreds', 'tens', 'ones',
+];
+
 const PLACE_UNIT: Record<ColumnPlace, number> = {
+  hundred_thousands: 100_000,
+  ten_thousands: 10_000,
+  thousands: 1000,
   hundreds: 100,
   tens: 10,
   ones: 1,
@@ -70,10 +78,9 @@ function redactColumn(q: ColumnQuestion): PublicColumnQuestion {
     Math.abs(q.bottomNumber),
     Math.abs(q.answer)
   );
-  const columns: ColumnPlace[] =
-    largest >= 100 ? ['hundreds', 'tens', 'ones']
-    : largest >= 10 ? ['tens', 'ones']
-    : ['ones'];
+  // One column per digit of the widest number, so every row lines up by place.
+  const width = Math.min(String(largest).length, COLUMN_PLACES.length);
+  const columns = COLUMN_PLACES.slice(-width);
 
   let topCells = layoutDigits(q.topNumber, columns);
   let bottomCells = layoutDigits(q.bottomNumber, columns);
@@ -83,7 +90,10 @@ function redactColumn(q: ColumnQuestion): PublicColumnQuestion {
   switch (q.missingPosition) {
     case 'answer':
       hiddenRow = 'answer';
-      answerCells = [HIDDEN];
+      // One box for each digit, in its own column, so the answer lines up with
+      // the numbers above it the way it does on paper. Every option has the
+      // same number of digits, so the boxes give nothing away.
+      answerCells = answerCells.map((cell) => (cell === BLANK ? BLANK : HIDDEN));
       break;
     case 'top_operand':
       hiddenRow = 'top';

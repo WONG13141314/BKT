@@ -5,6 +5,7 @@
 
 import { SKILL_NAMES, type SkillName } from './game.constants';
 import type { PlayerToken } from './game.tokens';
+import type { GameEndReason, StudySettings } from '../study/study';
 
 // Re-export for convenience
 export { SKILL_NAMES, type SkillName };
@@ -58,7 +59,10 @@ export interface ColorGroup {
 export interface PlayerState {
   id: string;
   playerId: string;
+  /** Shown on screen. For a study participant this is typed by the pupil and never saved. */
   name: string;
+  /** Study participants only (P001…). The database stores this in place of the name. */
+  participantCode?: string;
   position: number;             // Tile index (0–19)
   money: number;                // In RM
   color: string;                // CSS color
@@ -80,11 +84,18 @@ export interface PlayerState {
    * the hardest tier.
    */
   skillAttempts: Record<string, number>;
+  /**
+   * `skillAttempts` as this match began, so the Learning Report can count what
+   * was practised in this game only. Absent in snapshots saved before it existed.
+   */
+  skillAttemptsAtStart?: Record<string, number>;
   consecutiveFailures: Record<string, number>; // skillName → consecutive wrong count
   /** Last eight learning tasks issued to this player; server-only. */
   recentQuestionFingerprints: string[];
   /** Recent skill exposure for this player's question selection; server-only. */
   recentIssuedSkills: SkillName[];
+  /** Every skill this player was asked in this match, however it was answered. */
+  skillsAsked?: SkillName[];
   /** Last question tier for each skill, used to avoid skipping a tier. */
   lastQuestionDifficulty: Partial<Record<SkillName, 1 | 2 | 3>>;
 
@@ -120,7 +131,8 @@ export type ChallengeContext =
   | 'MATH_DUEL'
   | 'SMART_BUY'
   | 'CHALLENGE_CARD'
-  | 'JAIL_ESCAPE';
+  | 'JAIL_ESCAPE'
+  | 'WARMUP';               // The study's training round, before any game
 
 // ---- Question Data Models ----
 
@@ -130,20 +142,18 @@ export interface ColumnQuestion {
   operation: '+' | '-' | '×';
   topNumber: number;
   bottomNumber: number;
-  placeValues: {
-    hundreds?: { top: number | null; bottom: number | null };
-    tens: { top: number; bottom: number };
-    ones: { top: number; bottom: number };
-  };
   answer: number;
+  /** Carries (+, ×) or borrows (−) the standard written method needs. */
+  regroupings: number;
   hasRegrouping: boolean;
-  answerDigits: {
-    hundreds?: number | null;
-    tens: number;
-    ones: number;
-  };
+  /**
+   * What the pupil supplies. The generator issues `answer` and `internal_digit`
+   * only: finding a whole missing operand of this size is outside the Year 4
+   * standard (KSSR 1.8 limits unknowns to two-digit addition and subtraction).
+   * The two operand targets remain readable for questions issued earlier.
+   */
   missingPosition: 'answer' | 'top_operand' | 'bottom_operand' | 'internal_digit';
-  missingDigitPlace?: 'hundreds' | 'tens' | 'ones';
+  missingDigitPlace?: ColumnPlace;
   missingDigitRow?: 'top' | 'bottom';
 }
 
@@ -199,7 +209,7 @@ export interface MathChallenge {
 // Client-safe payloads
 //
 // `MathChallenge` and `QuestionData` carry the answer. They must never reach a
-// browser: not via `correctIndex`, not via `answer`/`answerDigits`, not via
+// browser: not via `correctIndex`, not via `answer`/`regroupings`, not via
 // `quotient`/`remainder`/`steps`, and not via `text` (which interpolates the
 // operands for internal-digit questions). Everything below is the redacted
 // projection the client actually receives — see `challenge.public.ts`.
@@ -208,7 +218,14 @@ export interface MathChallenge {
 /** One cell in a vertical layout: '' = blank, '?' = the value to supply, else a digit. */
 export type DigitCell = string;
 
-export type ColumnPlace = 'hundreds' | 'tens' | 'ones';
+/** Year 4 works within 100 000, so a column layout is at most six places wide. */
+export type ColumnPlace =
+  | 'hundred_thousands'
+  | 'ten_thousands'
+  | 'thousands'
+  | 'hundreds'
+  | 'tens'
+  | 'ones';
 
 export interface PublicColumnQuestion {
   type: 'column';
@@ -217,7 +234,10 @@ export interface PublicColumnQuestion {
   topCells: DigitCell[];
   bottomCells: DigitCell[];
   answerCells: DigitCell[];
-  /** When a whole value is the target, its row renders as one wide '?' box. */
+  /**
+   * The row that is hidden as a whole, if any. A hidden answer shows one '?'
+   * for each of its digits; a hidden operand (older questions) is one wide box.
+   */
   hiddenRow: 'top' | 'bottom' | 'answer' | null;
 }
 
@@ -459,6 +479,12 @@ export interface GameState {
   diceRollId: number;
   /** Always 2 now. 1 appears only in snapshots saved under the removed one-die roll rule. */
   diceCount: 1 | 2;
+  /**
+   * A Challenge Card ("Lompat!", "Undur!") has just moved the token. MOVING then
+   * moves nobody: it only waits, as after a roll, for the screens to show the
+   * move before the new space is resolved and any question's clock starts.
+   */
+  cardMove?: boolean;
   currentChallenge: MathChallenge | null;
   duelState: DuelState | null;
   pendingTileEvent: TileEvent | null;
@@ -470,6 +496,10 @@ export interface GameState {
   // Timing
   gameStartTime: number;          // Unix timestamp ms
   isFinalRound: boolean;          // After clock cap triggers
+  /** Set as the game finishes: the last round was played, or the clock ended it. */
+  endReason?: GameEndReason;
+  /** Present only on a study game. Server-only; never sent to browsers. */
+  study?: StudySettings;
   /** Set by socket deadline handling once the current phase has an expiry. */
   phaseDeadline?: number | null;
   /** Server-only phase marker that prevents an expiry from leaking into a new phase. */

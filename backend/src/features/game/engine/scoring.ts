@@ -30,9 +30,12 @@ export function calculateFinalScores(state: GameState): FinalScore[] {
     };
   });
 
-  // Rank by net worth (highest first)
+  // Rank by net worth (highest first). Equal net worth shares a rank (1, 1, 3):
+  // numbering by position alone gave a tie to whoever sat in the earlier seat.
   scores.sort((a, b) => b.netWorth - a.netWorth);
-  scores.forEach((s, i) => { s.rank = i + 1; });
+  scores.forEach((s, i) => {
+    s.rank = i > 0 && s.netWorth === scores[i - 1].netWorth ? scores[i - 1].rank : i + 1;
+  });
 
   return scores;
 }
@@ -43,9 +46,9 @@ export function generateMasteryReport(player: PlayerState): MasteryReport {
     return {
       skillName: s,
       mastery,
-      // Real per-skill counts. These were hard-coded to zero with a note that
-      // per-skill tracking would be needed; Phase 4 added it.
-      totalAttempts: player.skillAttempts[s] ?? 0,
+      // Answers given in this game. `skillAttempts` also carries earlier
+      // sessions, which made a skill not seen today look practised.
+      totalAttempts: Math.max(0, (player.skillAttempts[s] ?? 0) - (player.skillAttemptsAtStart?.[s] ?? 0)),
       isMastered: checkMastery(mastery),
     };
   });

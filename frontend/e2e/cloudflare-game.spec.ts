@@ -9,7 +9,9 @@ const finishSyntheticGames = process.env.PLAYWRIGHT_FINISH_SYNTHETIC_GAMES === '
 const expect = baseExpect.configure({ timeout: 15_000 });
 
 test.describe('Cloudflare game transport', () => {
-  test.setTimeout(finishSyntheticGames ? 360_000 : 120_000);
+  // A first turn that draws a maths card adds a card, a hint and an answer, and
+  // each click takes many seconds in a headless browser drawing 3D in software.
+  test.setTimeout(finishSyntheticGames ? 360_000 : 240_000);
 
   test('a claimed profile signs in on another device without changing identity', async ({ page, browser, baseURL }, testInfo) => {
     const manifest = await createSmokeManifest(testInfo, baseURL);
@@ -433,16 +435,18 @@ async function finishHumanTurn(page: Page, probe: ConnectionProbe): Promise<void
       await expect.poll(() => probe.state?.turnPhase, { timeout: 30_000 }).not.toBe(phase);
     } else if (phase === 'BUY_DECISION') {
       const offerAttempted = probe.state?.pendingTileEvent?.bankOfferAttempted;
-      await page.getByRole('button', { name: offerAttempted ? 'Skip Purchase' : 'Answer for Bank Offer', exact: true }).click();
+      await page.getByRole('button', { name: offerAttempted ? 'Skip Purchase' : 'Answer for 20% Off', exact: true }).click();
       await expect.poll(() => probe.state?.turnPhase).not.toBe(phase);
     } else if (phase === 'CARD_DRAW') {
-      await page.getByRole('button', { name: 'OK', exact: true }).click();
+      // A luck card is dismissed with "OK"; a maths card opens its question with "Solve it".
+      await page.getByRole('button', { name: /^(OK|Solve it)$/ }).click();
       await expect.poll(() => probe.state?.turnPhase).not.toBe(phase);
     } else if (phase === 'JAIL_DECISION') {
       await page.getByRole('button', { name: 'Wait', exact: true }).click();
       await expect.poll(() => probe.state?.turnPhase).not.toBe(phase);
     } else if (phase === 'CARD_MATH_CHALLENGE' || phase === 'SMART_BUY_CHALLENGE' || phase === 'JAIL_CHALLENGE') {
-      await page.getByRole('button', { name: 'Help me start', exact: true }).click();
+      // The button also shows how many hints are left ("Help me start 3 left").
+      await page.getByRole('button', { name: /^Help me start/ }).click();
       await expect(page.locator('.question-help__cue')).toBeVisible();
       await page.locator('.column-option, .division-option').first().click();
       await page.getByRole('button', { name: 'Continue', exact: true }).click();

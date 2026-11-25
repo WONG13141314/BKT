@@ -1,12 +1,16 @@
 import { AVATARS } from '../features/auth/auth.validation';
+import { studySeatProblem, type StudySettings } from '../features/study/study';
 
 export interface LobbyPlayer {
   id: string;
+  /** Shown on screen. A study participant's name is typed by the pupil and never saved. */
   name: string;
   isReady: boolean;
   avatar: string;
   isBot: boolean;
   botDifficulty?: 'easy' | 'medium' | 'hard';
+  /** Study participants only (P001…). */
+  participantCode?: string;
 }
 
 export interface Room {
@@ -15,6 +19,13 @@ export interface Room {
   players: Map<string, LobbyPlayer>;
   maxPlayers: number;
   status: 'waiting' | 'starting' | 'playing';
+  /** Present only on a study room: the one switch that turns the study rules on. */
+  study?: StudySettings;
+}
+
+/** Who is taking a seat. `participantCode` is set for study participants only. */
+export interface SeatIdentity {
+  participantCode?: string | null;
 }
 
 export interface RoomManagerSnapshot {
@@ -96,8 +107,19 @@ export class RoomManager {
     return code;
   }
 
-  /** Create a new room. The creator becomes the host. */
-  public createRoom(playerId: string, playerName: string, avatar: string): Room {
+  /**
+   * Create a new room. The creator becomes the host.
+   *
+   * Passing `study` makes it a study room. Only a study participant may open
+   * one, and it seats exactly the pupil's group.
+   */
+  public createRoom(
+    playerId: string, playerName: string, avatar: string,
+    options: SeatIdentity & { study?: StudySettings } = {},
+  ): Room {
+    const { study } = options;
+    const participantCode = options.participantCode ?? undefined;
+    if (study && !participantCode) throw new Error('Only study participants can open a study room.');
     if (this.fixedCode) {
       const existing = this.rooms.get(this.fixedCode);
       if (existing) {
@@ -110,14 +132,16 @@ export class RoomManager {
     const code = this.generateCode();
     const player: LobbyPlayer = {
       id: playerId, name: playerName, isReady: true, avatar: isAvatar(avatar) ? avatar : AVATARS[0], isBot: false,
+      ...(participantCode ? { participantCode } : {}),
     };
 
     const room: Room = {
       code,
       hostId: playerId,
       players: new Map([[playerId, player]]),
-      maxPlayers: 4,
+      maxPlayers: study ? study.groupSize : 4,
       status: 'waiting',
+      ...(study ? { study } : {}),
     };
 
     this.rooms.set(code, room);
@@ -130,19 +154,27 @@ export class RoomManager {
     code: string,
     playerId: string,
     playerName: string,
-    avatar: string
+    avatar: string,
+    identity: SeatIdentity = {},
   ): { room: Room | null; error?: string } {
     const room = this.rooms.get(code.toUpperCase());
+    const participantCode = identity.participantCode ?? undefined;
     if (!room) return { room: null, error: 'Room not found. Check the code and try again.' };
     if (room.status !== 'waiting') return { room: null, error: 'Game already in progress.' };
+    if (room.study && !room.players.has(playerId)) {
+      // A study game records everyone in it, so only pupils in the study may sit down.
+      if (!participantCode) return { room: null, error: 'This room is for the study. Ask your teacher for help.' };
+      if (room.study.mode === 'SOLO') return { room: null, error: 'This is a single-player study game.' };
+    }
     if (room.players.size >= room.maxPlayers && !room.players.has(playerId)) {
-      return { room: null, error: 'Room is full (max 4 players).' };
+      return { room: null, error: room.study ? 'This group is full.' : 'Room is full (max 4 players).' };
     }
 
     this.removePlayer(playerId);
 
     const player: LobbyPlayer = {
       id: playerId, name: playerName, isReady: false, avatar: freeAvatar(room, [avatar], playerId), isBot: false,
+      ...(participantCode ? { participantCode } : {}),
     };
     room.players.set(playerId, player);
     this.playerRoomMap.set(playerId, code.toUpperCase());
@@ -159,7 +191,10 @@ export class RoomManager {
     if (!room) return { room: null, error: 'Room not found.' };
     if (room.hostId !== requesterId) return { room: null, error: 'Only the host can add bots.' };
     if (room.status !== 'waiting') return { room: null, error: 'Game already in progress.' };
-    if (room.players.size >= room.maxPlayers) return { room: null, error: 'Room is full (max 4 players).' };
+    if (room.study?.mode === 'MULTI') return { room: null, error: 'A classmates study game has no computer players.' };
+    if (room.players.size >= room.maxPlayers) {
+      return { room: null, error: room.study ? 'This game has all its computer players.' : 'Room is full (max 4 players).' };
+    }
 
     this.botCounter++;
     const botId = `bot_${this.botCounter}_${Date.now()}`;
@@ -268,20 +303,32 @@ export class RoomManager {
   }
 
   /**
-   * Can start if:
-   * - At least 1 human + 1 other player (human or bot) = minimum 2 total
-   * - All human players are ready (bots are always ready)
+   * Why this room cannot start yet, in words for the screen, or null when it can.
+   *
+   * A normal room needs at least 1 human + 1 other player (human or bot), with
+   * every human ready. A study room must also seat exactly its mode: one pupil
+   * and bots (SOLO), or the whole group and no bots (MULTI).
    */
-  public canStartGame(code: string): boolean {
+  public startProblem(code: string): string | null {
+    const waiting = 'Need at least 2 players (human or bot) and all humans must be ready.';
     const room = this.rooms.get(code.toUpperCase());
-    if (!room) return false;
+    if (!room) return waiting;
     const players = Array.from(room.players.values());
-    if (players.length < 2 || players.length > room.maxPlayers) return false;
-
     const humans = players.filter((p) => !p.isBot);
-    if (humans.length < 1) return false; // Need at least 1 human
 
-    return humans.every((p) => p.isReady);
+    if (room.study) {
+      const problem = studySeatProblem(room.study, humans.length, players.length - humans.length);
+      if (problem) return problem;
+      return humans.every((p) => p.isReady) ? null : 'Everyone must be ready first.';
+    }
+
+    if (players.length < 2 || players.length > room.maxPlayers) return waiting;
+    if (humans.length < 1) return waiting; // Need at least 1 human
+    return humans.every((p) => p.isReady) ? null : waiting;
+  }
+
+  public canStartGame(code: string): boolean {
+    return this.startProblem(code) === null;
   }
 
   /** Atomically reserve a ready lobby for a single game creation attempt. */
@@ -319,6 +366,7 @@ export class RoomManager {
       players: Array.from(room.players.values()),
       maxPlayers: room.maxPlayers,
       status: room.status,
+      ...(room.study ? { study: room.study } : {}),
     };
   }
 }

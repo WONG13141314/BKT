@@ -88,6 +88,12 @@ export const TIME_LIMIT_HARD = QUESTION_TIME_LIMITS[3];
 export const LUCKY_BREAK_CASH_OPTIONS = [30, 50] as const; // RM amounts
 export const LUCKY_BREAK_TOKEN_CHANCE = 0.33; // 1 in 3 chance of free Level Up token
 
+/**
+ * A player holds at most one Level Up token, Rent Shield and discount card. A
+ * second one used to vanish without a word; the bank now pays this instead.
+ */
+export const DUPLICATE_TOKEN_CASH = 30;
+
 // ---- Scoring ----
 // Winner = highest net worth (cash + property values + level-up bonuses)
 // No mastery multiplier in game score

@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
@@ -10,7 +10,11 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 export async function createTestRuntime(port = 0, { extraWorkerSource = '', roomClassName = 'MathopolyGameRoom' } = {}) {
   const postgres = new PGlite();
   await postgres.waitReady;
-  await postgres.exec(await readFile(resolve(root, 'backend/prisma/migrations/20260726000000_init/migration.sql'), 'utf8'));
+  // Every migration, oldest first: the same schema the live database reaches.
+  const migrations = resolve(root, 'backend/prisma/migrations');
+  for (const entry of (await readdir(migrations, { withFileTypes: true })).filter((item) => item.isDirectory()).map((item) => item.name).sort()) {
+    await postgres.exec(await readFile(resolve(migrations, entry, 'migration.sql'), 'utf8'));
+  }
   for (const skill of ['Addition', 'Subtraction', 'Multiplication', 'Division']) {
     await postgres.query('INSERT INTO skills (id, name) VALUES ($1, $2)', [`skill-${skill}`, skill]);
   }
@@ -118,6 +122,21 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const instance = await createTestRuntime(Number(process.env.CLOUDFLARE_TEST_PORT ?? 8787));
   console.log(`Isolated Cloudflare game test server: ${instance.url}`);
   console.log('Uses temporary PostgreSQL; no real Neon data or project secrets.');
+  // Study cards for trying the study pages by hand (this temporary database only).
+  const cards = ['P001', 'P002', 'P003', 'P004'];
+  for (const code of cards) {
+    await instance.postgres.query(
+      `INSERT INTO players (id, "displayName", "participantCode", "accessKey", "yearGroup") VALUES ($1, $2, $2, 'TEST', 5)`,
+      [`local-${code}`, code]);
+  }
+  await instance.postgres.query(`INSERT INTO study_counters (name, value) VALUES ('participant', $1)`, [cards.length]);
+  console.log(`Study cards: ${cards.join(', ')} (4 letters: TEST). Open ${instance.url}/study`);
+  // A researcher account for the study session page (this temporary database only).
+  const { default: bcrypt } = await import('bcryptjs');
+  await instance.postgres.query(
+    `INSERT INTO players (id, "displayName", role, username, "pinHash", "isClaimed") VALUES ('local-researcher', 'Researcher', 'ADMIN', 'researcher', $1, true)`,
+    [await bcrypt.hash('123456', 10)]);
+  console.log(`Researcher: sign in with username "researcher" and PIN 123456, then open ${instance.url}/researcher`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
     await instance.close(); process.exit(0);
   });

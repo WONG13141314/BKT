@@ -5,17 +5,25 @@ import { toPublicGameState } from '../features/game/game.public';
 import { RoomManager, type RoomManagerSnapshot } from '../sockets/lobby.manager';
 import { SocketPresence } from '../sockets/presence.manager';
 import { createGameHandlersRuntime, type GameHandlersRuntime, type GameHandlersSnapshot } from '../sockets/game.handlers.runtime';
-import { createLobbyHandlersRuntime, type LobbyHandlersRuntime, type LobbyHandlersSnapshot } from '../sockets/lobby.handlers.runtime';
+import {
+  createLobbyHandlersRuntime, readStudyRequest, seatName, type LobbyHandlersRuntime, type LobbyHandlersSnapshot,
+} from '../sockets/lobby.handlers.runtime';
+import { studySettingsSchema } from '../features/study/study';
 import { ApiError, authenticateToken, readBearerToken, readSocketToken, socketProtocolHeaders, type ProfileCache } from './auth';
-import { CloudflarePersistence, type DurableAttemptEvent, type DurableGameResultEvent } from './database';
+import {
+  CloudflarePersistence, type DurableAttemptEvent, type DurableGameResultEvent, type DurableGameStartEvent,
+} from './database';
 import { jsonResponse } from './http';
 import { AlarmScheduler, type ScheduledDeadline } from './scheduler';
 import { HibernatingSocket, RoomSocketServer } from './transport';
 import type { ClientFrame, ConnectionAttachment, WorkerEnv } from './types';
 
-type OutboxEvent = { kind: 'attempt'; value: DurableAttemptEvent } | { kind: 'result'; value: DurableGameResultEvent };
+type OutboxEvent =
+  | { kind: 'attempt'; value: DurableAttemptEvent }
+  | { kind: 'result'; value: DurableGameResultEvent }
+  | { kind: 'start'; value: DurableGameStartEvent };
 function outboxEventId(event: OutboxEvent): string {
-  return event.kind === 'attempt' ? event.value.id : `result:${event.value.state.dbGameId}`;
+  return event.kind === 'attempt' ? event.value.id : `${event.kind}:${event.value.state.dbGameId}`;
 }
 interface Receipt { key: string; ack?: unknown }
 type StoredRoom = Omit<RoomSnapshot, 'outbox'> & { outboxIds: string[] };
@@ -121,6 +129,7 @@ export class GameRoom {
         await this.flushOutbox(true);
         return this.database.loadPriors(ids);
       },
+      loadStudySnapshots: (ids) => this.database.loadSnapshots(ids),
       recordAttempt: (record) => {
         if (record.player.isBot || record.player.autopilot) return;
         if (this.outbox.length >= OUTBOX_LIMIT) throw new Error('Research synchronization backlog is full');
@@ -147,6 +156,7 @@ export class GameRoom {
       gameService: this.service, roomManager: this.rooms, presence: this.presence,
       scheduler: this.scheduler, publishGameStart: this.gameHandlers.publishStart,
       fixedTurnOrder: this.env.FIXED_TURN_ORDER === 'true',
+      recordGameStart: (state) => this.queueGameStart(state),
     });
     if (saved) {
       this.gameHandlers.restore(saved.gameHandlers);
@@ -157,6 +167,15 @@ export class GameRoom {
       this.gameHandlers.resume(this.io.asServer());
       this.lobbyHandlers.resume(this.io.asServer());
     });
+  }
+
+  /** A started game goes on record at once, so an interrupted one is not lost. */
+  private queueGameStart(state: GameState): void {
+    if (this.outbox.some((event) => event.kind === 'start' && event.value.state.dbGameId === state.dbGameId)) return;
+    // A full backlog must not stop a game from starting; its result row still records it.
+    if (this.outbox.length >= OUTBOX_LIMIT) return;
+    this.outbox.push({ kind: 'start', value: { state: structuredClone(state) } });
+    this.retryAt ??= Date.now() + 1_000;
   }
 
   private attach(ws: WebSocket): HibernatingSocket {
@@ -238,9 +257,11 @@ export class GameRoom {
     const id = outboxEventId(event);
     const existing = this.persistenceRequests.get(id);
     if (existing) return existing;
-    const pending = Promise.resolve().then(() => event.kind === 'attempt'
-      ? this.database.persistAttempt(event.value)
-      : this.database.persistGameResult(event.value)).finally(() => {
+    const pending = Promise.resolve().then(() => {
+      if (event.kind === 'attempt') return this.database.persistAttempt(event.value);
+      if (event.kind === 'start') return this.database.persistGameStart(event.value);
+      return this.database.persistGameResult(event.value);
+    }).finally(() => {
       if (this.persistenceRequests.get(id) === pending) this.persistenceRequests.delete(id);
     });
     this.persistenceRequests.set(id, pending);
@@ -384,13 +405,20 @@ export class GameRoom {
       return jsonResponse({ room: room ? this.rooms.serializeRoom(room) : null });
     }
     if (url.pathname === '/internal/reserve' && request.method === 'POST') {
-      const { code, player } = await request.json() as { code: string; player: PublicPlayer };
+      const { code, player, study: requested, nickname } = await request.json() as {
+        code: string; player: PublicPlayer; study?: unknown; nickname?: unknown;
+      };
       const response = await this.transact(async () => {
         if (this.code || this.rooms.snapshot().rooms.length) return jsonResponse({ error: 'Room exists' }, 409);
         if (!ROOM_CODE.test(code)) return jsonResponse({ error: 'Invalid room' }, 400);
+        // The sending room checked this already; a second look costs nothing.
+        const study = requested == null ? undefined : studySettingsSchema.safeParse(requested);
+        if (study && (!study.success || !player.participantCode)) return jsonResponse({ error: 'Invalid study room' }, 400);
         this.code = code;
         this.initialize();
-        const room = this.rooms.createRoom(player.id, player.displayName, player.avatar);
+        const room = this.rooms.createRoom(player.id, seatName(player, nickname), player.avatar, {
+          study: study?.data, participantCode: player.participantCode,
+        });
         return jsonResponse({ room: this.rooms.serializeRoom(room) }, 201);
       });
       // The host's redirected connection arrives next; it need not wait for Neon.
@@ -445,6 +473,7 @@ export class GameRoom {
         this.code = url.searchParams.get('room') ?? crypto.randomUUID();
         const state = await this.service.createGame(`game_${this.code}`, players);
         this.gameHandlers.publishStart(this.io.asServer(), state);
+        this.queueGameStart(state);
         return jsonResponse({ gameId: state.id, state: toPublicGameState(state) }, 201);
       }
       const match = url.pathname.match(/^\/api\/games\/([^/]+)(\/scores)?$/);
@@ -457,7 +486,9 @@ export class GameRoom {
   }
 
   private async route(socket: HibernatingSocket, frame: ClientFrame): Promise<boolean> {
-    const data = frame.data as { code?: unknown; gameId?: unknown; reservation?: unknown } | undefined;
+    const data = frame.data as {
+      code?: unknown; gameId?: unknown; reservation?: unknown; study?: unknown; nickname?: unknown;
+    } | undefined;
     let target: string | undefined;
     if (frame.event === 'room:create') {
       const room = this.code ? this.rooms.getRoom(this.code) : undefined;
@@ -467,12 +498,20 @@ export class GameRoom {
         socket.emit('room:update', this.rooms.serializeRoom(room));
         return true;
       }
+      // A study room is refused here, before a room code is spent on it.
+      const request = readStudyRequest(socket.data.player, data?.study);
+      if (request.error) {
+        socket.emit('room:error', { message: request.error });
+        return true;
+      }
       for (let tries = 0; tries < 5; tries++) {
         const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
         target = Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => alphabet[n % alphabet.length]).join('');
         const stub = this.env.ROOMS.get(this.env.ROOMS.idFromName(`room:${target}`));
         const response = await stub.fetch('https://room/internal/reserve', {
-          method: 'POST', body: JSON.stringify({ code: target, player: socket.data.player }),
+          method: 'POST', body: JSON.stringify({
+            code: target, player: socket.data.player, study: request.study, nickname: data?.nickname,
+          }),
         });
         if (response.status === 201) break;
         target = undefined;

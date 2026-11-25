@@ -1,14 +1,39 @@
 import { handleApiRequest, jsonResponse } from './http';
 import { allowedOrigin } from './origins';
 import { readSocketToken } from './auth';
+import { limitSignIn, signInLimitKey, SIGNIN_LIMIT_HEADER } from './signin.limiter';
+import { claimedPlayerId, handleTrainingRequest } from './training';
 import type { WorkerEnv } from './types';
 export { GameRoom as MathopolyGameRoom } from './room';
 export { PlayerDirectory as MathopolyPlayerDirectory } from './player-directory';
 
+const TRAINING_PATH = '/api/study/training';
+
 /** Gives auth operations the Durable Object CPU budget, including bcrypt cost 10. */
 export class MathopolyApi {
-  constructor(_ctx: DurableObjectState, private readonly env: WorkerEnv) {}
-  fetch(request: Request): Promise<Response> { return handleApiRequest(request, this.env); }
+  /** One pupil's training requests, one at a time, in the order they arrived. */
+  private training: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly ctx: DurableObjectState, private readonly env: WorkerEnv) {}
+
+  fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname.startsWith(TRAINING_PATH)) {
+      const response = this.training.then(() => handleTrainingRequest(request, this.env, this.ctx.storage));
+      this.training = response.catch(() => undefined);
+      return response;
+    }
+    // Only a sign-in the gateway routed by username lands on that username's
+    // instance, which counts its tries. Every other request gets a fresh one.
+    if (request.headers.get(SIGNIN_LIMIT_HEADER)) {
+      return limitSignIn(this.ctx.storage, () => handleApiRequest(request, this.env));
+    }
+    return handleApiRequest(request, this.env);
+  }
+
+  /** The sign-in counter was left alone long enough to forget. */
+  async alarm(): Promise<void> {
+    await this.ctx.storage.deleteAll();
+  }
 }
 
 export default {
@@ -47,8 +72,16 @@ export default {
         url.searchParams.set('room', code);
         response = await env.ROOMS.get(env.ROOMS.idFromName(`room:${code}`)).fetch(new Request(url, request));
       } else {
-        const id = env.API.idFromName(`request:${crypto.randomUUID()}`);
-        response = await env.API.get(id).fetch(request);
+        // A browser cannot choose this header: it is removed, then set here alone.
+        const signInFor = await signInLimitKey(request);
+        const headers = new Headers(request.headers);
+        headers.delete(SIGNIN_LIMIT_HEADER);
+        if (signInFor) headers.set(SIGNIN_LIMIT_HEADER, '1');
+        // A pupil's training round lives in one instance, so its questions keep their order.
+        const trainee = url.pathname.startsWith(TRAINING_PATH) ? claimedPlayerId(request) : null;
+        const id = env.API.idFromName(signInFor ? `signin:${signInFor}`
+          : trainee ? `training:${trainee}` : `request:${crypto.randomUUID()}`);
+        response = await env.API.get(id).fetch(new Request(request, { headers }));
       }
       const headers = new Headers(response.headers);
       for (const [name, value] of Object.entries(cors)) headers.set(name, value);

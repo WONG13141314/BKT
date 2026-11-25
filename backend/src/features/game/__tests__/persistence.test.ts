@@ -10,7 +10,8 @@ import {
 } from '../game.persistence.shared';
 import type { AttemptRecord, PlayerPriors } from '../game.persistence.types';
 import { createGameService } from '../game.runtime';
-import { INITIAL_MASTERY } from '../../../bkt/bkt.defaults';
+import { BKT_PARAMS_VERSION, INITIAL_MASTERY } from '../../../bkt/bkt.defaults';
+import { QUESTION_CONTENT_VERSION } from '../../../bkt/question.generator';
 import { getAdjustedParams } from '../../../bkt/bkt.selector';
 import { QUESTION_TIMING_POLICY_VERSION, SKILL_NAMES } from '../game.constants';
 import type { MathChallenge, PlayerState } from '../game.types';
@@ -209,10 +210,9 @@ describe('Attempt rows', () => {
         operation: '+',
         topNumber: 47,
         bottomNumber: 25,
-        placeValues: { tens: { top: 4, bottom: 2 }, ones: { top: 7, bottom: 5 } },
         answer: 72,
+        regroupings: 1,
         hasRegrouping: true,
-        answerDigits: { tens: 7, ones: 2 },
         missingPosition: 'answer',
       },
     });
@@ -220,7 +220,12 @@ describe('Attempt rows', () => {
     const data = buildAttemptData(makeRecord({ challenge }), 'skill-addition', 1, answeredAt);
 
     // The client never sees `answer`; the research table must.
-    expect(data.questionData).toMatchObject({ answer: 72, topNumber: 47, bottomNumber: 25 });
+    expect(data.questionData).toMatchObject({ answer: 72, topNumber: 47, bottomNumber: 25, regroupings: 1 });
+    // Which question bank and BKT parameters produced this row.
+    expect(data.questionData).toMatchObject({
+      contentVersion: QUESTION_CONTENT_VERSION,
+      bktParamsVersion: BKT_PARAMS_VERSION,
+    });
   });
 
   it('records the exact timing policy and an explicit unused hint', () => {

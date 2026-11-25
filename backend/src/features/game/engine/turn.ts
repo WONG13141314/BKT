@@ -48,6 +48,9 @@ export function rollDie(): number {
 // ---- B. MOVING ----
 
 export function movePlayer(state: GameState): GameState {
+  // A Challenge Card already moved the token; the screens have now shown it.
+  if (state.cardMove) return { ...state, cardMove: false, turnPhase: 'RESOLVE_TILE' };
+
   const player = getCurrentPlayer(state);
   const totalMovement = state.diceValues[0] + state.diceValues[1]; // Pure dice, no modifier
   const oldPosition = player.position;
@@ -110,7 +113,7 @@ export function endTurn(state: GameState): GameState {
   }
 
   if (nextRound > updatedState.maxRounds) {
-    return { ...updatedState, phase: 'FINISHED' };
+    return { ...updatedState, phase: 'FINISHED', endReason: 'FINISHED' };
   }
 
   const nextState: GameState = {
@@ -172,12 +175,12 @@ function checkGameEnd(state: GameState): GameState | null {
 
   // Last player standing
   if (activePlayers.length <= 1) {
-    return { ...state, phase: 'FINISHED' };
+    return { ...state, phase: 'FINISHED', endReason: 'FINISHED' };
   }
 
   // Round cap
   if (state.round > state.maxRounds) {
-    return { ...state, phase: 'FINISHED' };
+    return { ...state, phase: 'FINISHED', endReason: 'FINISHED' };
   }
 
   // Clock cap reached and the last active player has now had their turn
@@ -187,7 +190,8 @@ function checkGameEnd(state: GameState): GameState | null {
       -1
     );
     if (state.currentPlayerIndex >= lastActiveIdx) {
-      return { ...state, phase: 'FINISHED' };
+      // The clock stopped the game before the last round was reached.
+      return { ...state, phase: 'FINISHED', endReason: 'TIME_UP' };
     }
   }
 

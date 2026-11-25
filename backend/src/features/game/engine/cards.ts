@@ -1,7 +1,7 @@
 // Challenge Cards: drawing, answering and applying their effects.
 
 import { GameState, PlayerState, AnswerResult, RewardResult, TileEvent, CardEffect } from '../game.types';
-import { SkillName, GO_SALARY, TOTAL_TILES, formatRM } from '../game.constants';
+import { SkillName, DUPLICATE_TOKEN_CASH, GO_SALARY, TOTAL_TILES, formatRM } from '../game.constants';
 import { drawCard, getCardById } from '../card.deck';
 import { selectChallenge } from '../../../bkt/bkt.selector';
 import { sendToJail } from './jail';
@@ -73,7 +73,9 @@ export function processCardChallengeAnswer(
   // A timeout gets the same consolation as a wrong answer. When only a wrong
   // answer was consoled, an instant random guess earned more on average than
   // thinking until time ran out, which also fed guesses into BKT.
-  const effect = (isCorrect ? card?.correctReward : card?.wrongOutcome) || card?.effect || fallbackEffect;
+  const cardEffect = (isCorrect ? card?.correctReward : card?.wrongOutcome) || card?.effect || fallbackEffect;
+  const effect = withoutDuplicateToken(cardEffect, player);
+  const alreadyHeld = effect !== cardEffect ? 'You already have that one, so the bank pays you instead. ' : '';
   const updatedPlayers = updatePlayerAfterAnswer(state, isCorrect, challenge, newMastery, timedOut);
   let stateAfterEffect = { ...state, players: updatedPlayers };
   const positionBefore = getCurrentPlayer(stateAfterEffect).position;
@@ -88,7 +90,7 @@ export function processCardChallengeAnswer(
   const reward: RewardResult = timedOut
     ? { type: 'NONE', value: 0, description: `Time ran out — ${cardName}: ${describeEffect(effect)}` }
     : isCorrect
-    ? { type: 'BONUS_CASH', value: 0, description: `${cardName} — Correct! ${describeEffect(effect)}` }
+    ? { type: 'BONUS_CASH', value: 0, description: `${cardName} — Correct! ${alreadyHeld}${describeEffect(effect)}` }
     : { type: 'NONE', value: 0, description: `${cardName} — ${describeEffect(effect)}` };
 
   return {
@@ -111,7 +113,8 @@ export function processCardChallengeAnswer(
  * "Lompat!" (advance 3) and "Undur!" (back 2) move the token, and until Phase 6
  * the turn simply ended there — you could be teleported onto an unowned property
  * and never be offered it, or onto an opponent's and pay nothing. If the card
- * moved you, the tile you actually landed on is resolved now.
+ * moved you, the tile you actually landed on is resolved once every screen
+ * has shown the move (MOVING with `cardMove`, as after a roll).
  *
  * Jail is the exception: "Polis!" moves you too, but being sent to jail is the
  * whole effect and there is nothing further to resolve.
@@ -123,16 +126,34 @@ export function acknowledgeCard(state: GameState): GameState {
   const card = event?.cardPending ? event.card : undefined;
   if (event && card?.isMathCard) return issueCardQuestion(state, { ...event, cardPending: false });
 
-  const stateAfterCard = card ? applyCardEffect(state, card.effect, getCurrentPlayer(state)) : state;
+  const stateAfterCard = card
+    ? applyCardEffect(state, withoutDuplicateToken(card.effect, getCurrentPlayer(state)), getCurrentPlayer(state))
+    : state;
   const player = getCurrentPlayer(stateAfterCard);
   const drawnAt = event?.tileIndex;
   const wasMoved = drawnAt !== undefined && player.position !== drawnAt && !player.isInJail;
 
+  // A card move is shown on the board, as a roll is, before the new space is
+  // resolved: otherwise a duel or question opened before the token had moved.
   return {
     ...stateAfterCard,
-    turnPhase: wasMoved ? 'RESOLVE_TILE' : 'END_TURN',
+    turnPhase: wasMoved ? 'MOVING' : 'END_TURN',
+    cardMove: wasMoved,
     pendingTileEvent: null,
   };
+}
+
+/**
+ * A player holds at most one of each token. Winning one they already have used
+ * to change nothing while the card still announced a prize.
+ */
+function withoutDuplicateToken(effect: CardEffect, player: PlayerState): CardEffect {
+  const alreadyHeld =
+    effect.type === 'FREE_LEVEL_UP_TOKEN' ? player.hasLevelUpToken
+    : effect.type === 'RENT_SHIELD' ? player.hasRentShield
+    : effect.type === 'DISCOUNT_TOKEN' ? player.hasDiscountToken
+    : false;
+  return alreadyHeld ? { type: 'GAIN_MONEY', amount: DUPLICATE_TOKEN_CASH } : effect;
 }
 
 function applyCardEffect(state: GameState, effect: CardEffect, player: PlayerState): GameState {
