@@ -30,6 +30,26 @@ interface Props {
   destination: number | null;
   insets: SafeInsets;
   motion: Map<string, TokenMotion>;
+  /** Moments (performance.now() times) the camera is knocked by a duel's hits. */
+  shakes?: ReadonlyArray<{ at: number; power: number }> | null;
+}
+
+const SHAKE_MS = 380;
+
+/** How far a hit knocks the camera this frame, as a fraction of its distance. */
+function shakeOffset(shakes: ReadonlyArray<{ at: number; power: number }> | null | undefined, now: number, out: Vector3): boolean {
+  out.set(0, 0, 0);
+  let shaking = false;
+  for (const shake of shakes ?? []) {
+    const ms = now - shake.at;
+    if (ms < 0 || ms > SHAKE_MS) continue;
+    shaking = true;
+    const fade = (1 - ms / SHAKE_MS) ** 2 * shake.power * 0.014;
+    out.x += Math.sin(ms * 0.11) * fade;
+    out.y += Math.cos(ms * 0.13) * fade * 0.7;
+    out.z += Math.sin(ms * 0.09 + 1.3) * fade;
+  }
+  return shaking;
 }
 
 // Spring stiffness per moment (higher settles faster). Travel is tight so the
@@ -50,7 +70,7 @@ function fromArray(values: readonly number[]): CameraShot {
  * for the current moment and eases towards it with critically damped springs,
  * then stops requesting frames once everything has settled.
  */
-export function CameraRig({ mode, focusId, restingIndex, destination, insets, motion }: Props) {
+export function CameraRig({ mode, focusId, restingIndex, destination, insets, motion, shakes = null }: Props) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
   const size = useThree((state) => state.size);
   const invalidate = useThree((state) => state.invalidate);
@@ -58,6 +78,7 @@ export function CameraRig({ mode, focusId, restingIndex, destination, insets, mo
   const velocities = useRef<number[]>([0, 0, 0, 0, 0, 0]);
   const position = useRef(new Vector3());
   const look = useRef(new Vector3());
+  const shake = useRef(new Vector3());
   // The followed piece's smoothed velocity, for predictive tracking.
   const tracked = useRef({ x: 0, z: 0, vx: 0, vz: 0, id: '' as string | undefined });
   const viewport = useRef<CameraViewport>({ width: size.width, height: size.height, fov: camera.fov, insets });
@@ -136,9 +157,12 @@ export function CameraRig({ mode, focusId, restingIndex, destination, insets, mo
     const settled = fromArray(values.current!);
     shotPosition(settled, position.current);
     look.current.set(...settled.target);
-    camera.position.copy(position.current);
-    camera.lookAt(look.current);
-    if (moving || focus?.moving) invalidate();
+    // A duel's hit knocks the whole view sideways for a moment.
+    const shaking = shakeOffset(shakes, performance.now(), shake.current);
+    shake.current.multiplyScalar(settled.distance);
+    camera.position.copy(position.current).add(shake.current);
+    camera.lookAt(look.current.add(shake.current));
+    if (moving || focus?.moving || shaking) invalidate();
   });
 
   return null;

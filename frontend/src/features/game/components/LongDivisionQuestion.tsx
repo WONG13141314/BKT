@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { ChallengeHint, DigitCell, HintHighlight, LongDivisionQuestion as LongDivisionQuestionData } from '../types/game.types';
 import { ChallengeTimer } from './ChallengeTimer';
 import { QuestionHelp, isHintHighlighted } from './QuestionHelp';
 import { useChallengeDeadline } from '../hooks/useChallengeDeadline';
+import { QuestionWindow } from './QuestionWindow';
+import { AnswerNotes } from './AnswerNotes';
 import './LongDivisionQuestion.css';
+import './QuestionCard.css';
 
 interface Props {
   question: LongDivisionQuestionData;
@@ -17,6 +20,8 @@ interface Props {
   /** This learner's hints left this match, when the server sent it. */
   hintsRemaining?: number;
   revealedAnswer?: string | null;
+  /** Once graded: the verdict, shown in place of the hint and the choices. */
+  result?: ReactNode;
 }
 
 /**
@@ -37,6 +42,7 @@ export function LongDivisionQuestion({
   onRequestHint,
   hintsRemaining,
   revealedAnswer,
+  result,
 }: Props) {
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [answered, setAnswered] = useState(false);
@@ -59,20 +65,26 @@ export function LongDivisionQuestion({
     extraClass = '',
     stepIndex?: number,
   ) =>
-    cells.map((cell, col) => (
-      <span
-        key={`${keyPrefix}-${col}`}
-        className={`ld-cell ${extraClass} ${cell !== '' && isHintHighlighted(hint, row, col, stepIndex) ? 'question-hint-highlight' : ''} ${cell === '?' ? 'ld-target' : ''}`}
-      >
-        {cellContent(cell)}
-      </span>
-    ));
+    cells.map((cell, col) => {
+      // A revealed product or difference can be longer than its one '?' box.
+      const revealedDigits = cell === '?' && revealedAnswer ? revealedAnswer.length : 1;
+      return (
+        <span
+          key={`${keyPrefix}-${col}`}
+          className={`ld-cell ${extraClass} ${cell !== '' && isHintHighlighted(hint, row, col, stepIndex) ? 'question-hint-highlight' : ''} ${cell === '?' ? 'ld-target' : ''} ${cell === '?' && revealedAnswer ? 'ld-revealed' : ''} ${revealedDigits > 1 ? 'ld-target-revealed' : ''}`}
+          style={revealedDigits > 1 ? { '--digits': revealedDigits } as CSSProperties : undefined}
+        >
+          {cellContent(cell)}
+        </span>
+      );
+    });
 
   return (
-    <div className="long-division-question">
-      {timeLimit > 0 && <ChallengeTimer expiresAt={expiresAt} totalSeconds={timeLimit} paused={answered} />}
+    <div className={`long-division-question question-card${result ? ' question-card--graded' : ''}`}>
+      {timeLimit > 0 && !result && <ChallengeTimer expiresAt={expiresAt} totalSeconds={timeLimit} paused={answered} />}
 
-      <div className="ld-container">
+      <QuestionWindow>
+      <div className={`ld-container ${question.divisor >= 10 ? 'ld-wide-divisor' : ''}`}>
         {/* Quotient sits above the dividend, one digit per column */}
         <div className="ld-row ld-quotient-row">
           <span className="ld-cell" />
@@ -135,7 +147,7 @@ export function LongDivisionQuestion({
               <span
                 className={`ld-remainder-val ${isHintHighlighted(hint, 'remainder') ? 'question-hint-highlight' : ''} ${
                   question.remainderCell === '?' ? 'ld-target' : ''
-                }`}
+                } ${question.remainderCell === '?' && revealedAnswer ? 'ld-revealed' : ''}`}
               >
                 {cellContent(question.remainderCell)}
               </span>
@@ -143,24 +155,16 @@ export function LongDivisionQuestion({
           )}
         </div>
       </div>
+      </QuestionWindow>
 
-      <QuestionHelp hint={hint} onRequestHint={onRequestHint} hintsRemaining={hintsRemaining}
-        disabled={!!disabled || answered || expired} expiresAt={expiresAt} timeLimit={timeLimit} />
-
-      <div className="division-options">
-        {options.map((opt, idx) => (
-          <button
-            key={idx}
-            className={`division-option ${selectedOption === idx ? 'selected' : ''} ${
-              answered || expired ? 'disabled' : ''
-            }`}
-            onClick={() => handleSelect(idx)}
-            disabled={disabled || answered || expired}
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
+      {result ?? (
+        <>
+          <QuestionHelp hint={hint} onRequestHint={onRequestHint} hintsRemaining={hintsRemaining}
+            disabled={!!disabled || answered || expired} expiresAt={expiresAt} timeLimit={timeLimit} />
+          <AnswerNotes options={options} kind="division" selected={selectedOption} revealed={revealedAnswer}
+            locked={!!disabled || answered || expired} onSelect={handleSelect} />
+        </>
+      )}
     </div>
   );
 }

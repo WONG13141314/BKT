@@ -150,7 +150,11 @@
   gap: 8px;
 }
 
+.panel-player__money-wrap { display: inline-flex; }
+
 .panel-player__money {
+  display: inline-block;
+  transform-origin: left center;
   font: 900 1.05rem var(--font-display);
   font-variant-numeric: tabular-nums;
 }

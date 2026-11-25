@@ -18,8 +18,13 @@ const RANK_CONFIG: Record<number, { icon: React.ReactNode; className: string }> 
 };
 
 export function GameOverScreen({ scores, masteryReport, onPlayAgain, onExit }: GameOverScreenProps) {
-  const winner = scores[0];
   const sortedScores = [...scores].sort((a, b) => a.rank - b.rank);
+  // Equal net worth shares first place, so there can be more than one winner.
+  const winners = sortedScores.filter((score) => score.rank === 1);
+  const winner = winners[0] ?? sortedScores[0];
+  const winnerTitle = winners.length > 1
+    ? `${winners.map((score) => score.playerName).join(' & ')} tie!`
+    : `${winner?.playerName} Wins!`;
 
   return (
     <div className="gameover-overlay">
@@ -90,12 +95,14 @@ export function GameOverScreen({ scores, masteryReport, onPlayAgain, onExit }: G
           <div className="gameover-winner">
             <div className="winner-card">
               <span className="winner-trophy"><Trophy size={32} /></span>
-              <h2 className="heading-display winner-name">{winner.playerName} Wins!</h2>
+              <h2 className="heading-display winner-name">{winnerTitle}</h2>
               <p className="winner-score">Net Worth: {formatRM(winner.netWorth)}</p>
-              <div className="winner-breakdown">
-                <span>Cash: {formatRM(winner.cash)}</span>
-                <span>Correct: {winner.totalCorrect} answers</span>
-              </div>
+              {winners.length === 1 && (
+                <div className="winner-breakdown">
+                  <span>Cash: {formatRM(winner.cash)}</span>
+                  <span>Correct: {winner.totalCorrect} {winner.totalCorrect === 1 ? 'answer' : 'answers'}</span>
+                </div>
+              )}
             </div>
           </div>
         )}

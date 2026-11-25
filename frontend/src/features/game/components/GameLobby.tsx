@@ -7,6 +7,7 @@ import { useSocket } from '../../../shared/contexts/SocketContext';
 import { Copy, Check, Crown, UserCheck, Clock, Gamepad2, LogOut, AlertCircle, Users, Bot, Trash2 } from 'lucide-react';
 import { useAudio, useAudioScene } from '../../../shared/audio/AudioContext';
 import { preloadBoardScenes } from './board.preload';
+import { studyService } from '../../study/study.service';
 import './GameLobby.css';
 
 interface LobbyPlayer {
@@ -24,6 +25,8 @@ interface RoomState {
   players: LobbyPlayer[];
   maxPlayers: number;
   status: string;
+  /** Present on a study room. */
+  study?: { mode: 'SOLO' | 'MULTI' };
 }
 
 function lobbySeatStorageKey(playerId: string): string {
@@ -42,6 +45,7 @@ export function GameLobby() {
   const bootstrapRef = useRef<string | null>(null);
   const terminalRecoveryRef = useRef(false);
   const previousRoomRef = useRef<RoomState | null>(null);
+  const announcedRoomRef = useRef<string | null>(null);
   const { play } = useAudio();
   useAudioScene('lobby');
 
@@ -51,6 +55,8 @@ export function GameLobby() {
   const { player } = usePlayer();
   const myId = player?.id ?? null;
   const isHost = myId !== null && myId === room?.hostId;
+  /** Where "back" leads: a study pupil returns to their session page. */
+  const home = player?.participantCode ? '/study/session' : '/';
 
   // Download the 3D dice and tokens while players wait, so the board opens in 3D.
   useEffect(() => { preloadBoardScenes(); }, []);
@@ -58,8 +64,13 @@ export function GameLobby() {
   useEffect(() => {
     if (terminalRecoveryRef.current) return;
     const savedRoomCode = myId ? sessionStorage.getItem(lobbySeatStorageKey(myId)) : null;
+    const plan = action === 'study' ? studyService.getPlan() : null;
+    if (action === 'study' && !plan && !savedRoomCode) {
+      navigate('/study/session', { replace: true });
+      return;
+    }
     if (!socket) {
-      connectSocket(savedRoomCode ?? (action === 'join' ? codeParam : null));
+      connectSocket(savedRoomCode ?? (action === 'join' ? codeParam : plan && !plan.isHost ? plan.roomCode : null));
       return;
     }
     if (!isConnected) return;
@@ -78,8 +89,27 @@ export function GameLobby() {
     } else if (action === 'join' && codeParam) {
       bootstrapRef.current = bootstrapKey;
       socket.emit('room:join', { code: codeParam });
+    } else if (plan) {
+      // A study game: the server already decided the mode and who opens the room.
+      bootstrapRef.current = bootstrapKey;
+      const nickname = studyService.getScreenName();
+      if (plan.isHost) socket.emit('room:create', { study: plan.study, nickname });
+      else if (plan.roomCode) socket.emit('room:join', { code: plan.roomCode, nickname });
     }
-  }, [socket, isConnected, action, codeParam, connectSocket, myId]);
+  }, [socket, isConnected, action, codeParam, connectSocket, myId, navigate]);
+
+  // A study room sets itself up: the computer players of a single-player game
+  // are added one by one, and the group is told where its shared game is.
+  useEffect(() => {
+    if (!socket || !room?.study || !isHost || room.status !== 'waiting') return;
+    if (room.study.mode === 'SOLO' && room.players.length < room.maxPlayers) {
+      socket.emit('room:add-bot', { difficulty: 'medium' });
+    }
+    if (room.study.mode === 'MULTI' && announcedRoomRef.current !== room.code) {
+      announcedRoomRef.current = room.code;
+      void studyService.announceRoom(room.code).catch(() => { announcedRoomRef.current = null; });
+    }
+  }, [socket, room, isHost]);
 
   useEffect(() => {
     if (!socket) return;
@@ -154,7 +184,7 @@ export function GameLobby() {
     terminalRecoveryRef.current = false;
     bootstrapRef.current = null;
     if (myId) sessionStorage.removeItem(lobbySeatStorageKey(myId));
-    navigate('/', { replace: true });
+    navigate(home, { replace: true });
   };
   const leaveRoom = () => {
     if (socket) socket.emit('room:leave');
@@ -184,7 +214,11 @@ export function GameLobby() {
 
   const humanPlayers = room ? room.players.filter(p => !p.isBot) : [];
   const allHumansReady = humanPlayers.length >= 1 && humanPlayers.every(p => p.isReady);
-  const canStart = room ? room.players.length >= 2 && allHumansReady : false;
+  const isStudyRoom = !!room?.study;
+  // A study game needs every seat filled: the whole group, or all the computer players.
+  const canStart = room
+    ? allHumansReady && (isStudyRoom ? room.players.length === room.maxPlayers : room.players.length >= 2)
+    : false;
 
   if (!room && !error) {
     return (
@@ -192,7 +226,7 @@ export function GameLobby() {
         <div className="lobby-card">
           <div className="lobby-loading">
             <div className="spinner"></div>
-            <p>{action === 'host' ? 'Creating room...' : 'Joining room...'}</p>
+            <p>{action === 'host' ? 'Creating room...' : action === 'study' ? 'Setting up your game...' : 'Joining room...'}</p>
           </div>
         </div>
       </div>
@@ -218,8 +252,9 @@ export function GameLobby() {
       <div className="lobby-card">
         {/* Header */}
         <div className="lobby-header">
-          <h1 className="heading-display lobby-title">Waiting Room</h1>
-          <div className="room-code-display">
+          <h1 className="heading-display lobby-title">{isStudyRoom ? 'Get Ready' : 'Waiting Room'}</h1>
+          {/* A study group is brought together by the server, so there is no code to share. */}
+          {!isStudyRoom && <div className="room-code-display">
             <span className="room-code-label">Room Code</span>
             <button
               type="button"
@@ -235,7 +270,7 @@ export function GameLobby() {
             <span className="room-code-hint" role="status">
               {copied ? 'Copied to clipboard' : 'Share this code with your friends'}
             </span>
-          </div>
+          </div>}
         </div>
 
         {error && <div className="lobby-error">{error}</div>}
@@ -261,7 +296,7 @@ export function GameLobby() {
                     <span className="host-badge"><Crown size={12} /> Host</span>
                   )}
                   {player.id === myId && <span className="you-badge">You</span>}
-                  {player.isBot && (
+                  {player.isBot && !isStudyRoom && (
                     <span className="bot-difficulty-badge">
                       {player.botDifficulty ?? 'medium'}
                     </span>
@@ -276,7 +311,7 @@ export function GameLobby() {
                 </span>
               </div>
               {/* Host can remove bots */}
-              {isHost && player.isBot && (
+              {isHost && player.isBot && !isStudyRoom && (
                 <button
                   type="button"
                   className="remove-bot-btn"
@@ -329,7 +364,7 @@ export function GameLobby() {
         </fieldset>
 
         {/* Add Bot Section (Host only) */}
-        {isHost && room!.players.length < room!.maxPlayers && (
+        {isHost && !isStudyRoom && room!.players.length < room!.maxPlayers && (
           <div className="add-bot-section">
             <div className="add-bot-controls">
               <select
@@ -378,9 +413,11 @@ export function GameLobby() {
         {/* Start condition hint */}
         {isHost && !canStart && (
           <p className="start-hint">
-            {room!.players.length < 2
-              ? 'Need at least 2 players (human or bot) to start.'
-              : 'Waiting for all human players to be ready...'}
+            {isStudyRoom
+              ? (room!.players.length < room!.maxPlayers ? 'Waiting for your group...' : 'Waiting for everyone to be ready...')
+              : room!.players.length < 2
+                ? 'Need at least 2 players (human or bot) to start.'
+                : 'Waiting for all human players to be ready...'}
           </p>
         )}
       </div>

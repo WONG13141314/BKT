@@ -13,6 +13,7 @@ describe('Board rendering safeguards', () => {
   it('retains idle table frames instead of continuously repainting them', () => {
     expect(tabletopSource).toContain('frameloop="demand"');
     expect(tabletopSource).toContain('if (animating) invalidate()');
-    expect(cameraSource).toContain('if (moving || focus?.moving) invalidate()');
+    // A duel's camera shake asks for frames only in the moment after each hit.
+    expect(cameraSource).toContain('if (moving || focus?.moving || shaking) invalidate()');
   });
 });

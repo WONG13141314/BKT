@@ -3,7 +3,7 @@ import type { Player } from '../../types/game.types';
 import {
   hopFrame, landingSquash, TOKEN_HOP_HEIGHT, TOKEN_HOP_SECONDS, TOKEN_JUMP_HEIGHT, TOKEN_JUMP_SECONDS, TURN_HOP,
 } from '../board.animation';
-import { forwardSteps, tokenSpot } from '../tabletop/board.layout';
+import { isOneSpace, tokenSpot } from '../tabletop/board.layout';
 import { toPixels, type FlatFrame } from './flat.layout';
 
 /**
@@ -85,8 +85,8 @@ export function FlatPieces({ players, currentPlayerIndex, frame }: {
         states.current.set(player.id, state);
       }
       if (state.index !== player.position) {
-        // Ordinary moves hop one space; card moves and jail transfers arc straight across.
-        const walk = forwardSteps(state.index, player.position) === 1;
+        // Walks hop one space (backwards too, for "Undur!"); jail transfers arc straight across.
+        const walk = isOneSpace(state.index, player.position);
         state.from = [...state.live];
         state.duration = walk ? TOKEN_HOP_SECONDS : TOKEN_JUMP_SECONDS;
         state.height = walk ? TOKEN_HOP_HEIGHT : TOKEN_JUMP_HEIGHT;

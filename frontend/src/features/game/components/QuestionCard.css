@@ -1,0 +1,167 @@
+/*
+ * A question card, laid out like a printed property card: the timer, one
+ * fixed space for the maths (QuestionWindow scales the working to fit it),
+ * the hint button, and the four answers. The card keeps one upright size
+ * whatever the question, so it never scrolls.
+ */
+.question-card.column-question,
+.question-card.long-division-question {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: 1 1 auto;
+  gap: 0.6rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
+
+.question-card > .challenge-timer { margin: 0; }
+
+/* ---- The maths: a plain white space of one fixed size ---- */
+
+/* A long division is tall: its space is given more of the card. */
+.question-card.long-division-question { --question-window: clamp(190px, 40dvh, 320px); }
+
+.question-window {
+  position: relative;
+  flex: 1 1 var(--question-window, clamp(150px, 30dvh, 240px));
+  min-height: 112px;
+  overflow: hidden;
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+}
+
+.question-window__fit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max-content;
+  transform-origin: center;
+  transition: transform 0.18s ease-out;
+}
+
+/* The space has its own frame; the working inside needs no box of its own. */
+.question-window .column-stack,
+.question-window .ld-container {
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+/* Once graded, the right answer is written into its boxes in green. */
+.question-window .digit-revealed,
+.question-window .ld-revealed {
+  color: #0f7a43;
+  border-color: #0f7a43;
+  border-style: solid;
+  animation: question-reveal 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+
+@keyframes question-reveal {
+  from { transform: scale(0.4); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+/* ---- Hint ---- */
+
+.question-card > .question-help,
+.question-card > .question-help__cue {
+  flex: none;
+  width: 100%;
+  max-width: none;
+}
+
+.question-card > .question-help { align-items: center; }
+
+/* ---- Four answers: white cards with a black edge ---- */
+
+.answer-notes {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.6rem;
+  width: 100%;
+  max-width: none;
+}
+
+.answer-notes .answer-note {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: 0.5rem 1.4rem;
+  color: var(--ink);
+  background: #fff;
+  border: 3px solid var(--ink);
+  border-radius: 6px;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.3);
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 1.4rem;
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, opacity 0.2s ease;
+}
+
+.answer-note__value { font-variant-numeric: tabular-nums; }
+
+.answer-note__mark {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  margin-top: -9px;
+}
+
+.answer-notes .answer-note:hover:not(:disabled) {
+  background: #f8f9fa;
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.3);
+}
+
+.answer-notes .answer-note:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.3);
+}
+
+.answer-notes .answer-note:focus-visible {
+  outline: 3px solid #2459a8;
+  outline-offset: 3px;
+}
+
+.answer-notes .answer-note.selected { background: #ffb703; }
+.answer-notes .answer-note.disabled { cursor: default; }
+.answer-notes .answer-note.disabled:not(.selected):not(.answer-note--right) { opacity: 0.45; }
+
+.answer-notes .answer-note--right { color: #0f7a43; border-color: #0f7a43; background: #fff; }
+.answer-notes .answer-note--wrong { color: #b3202e; border-color: #b3202e; }
+
+/* ---- A phone held sideways: the same upright card, printed smaller ---- */
+
+@media (max-height: 480px) {
+  .question-card.column-question,
+  .question-card.long-division-question { gap: 0.4rem; }
+  .question-card.column-question,
+  .question-card.long-division-question { --question-window: 110px; }
+  .question-window { min-height: 80px; }
+
+  .answer-notes { gap: 0.4rem; }
+  .answer-notes .answer-note { min-height: 40px; padding: 0.3rem 1.2rem; font-size: 1.15rem; }
+  .question-card .question-help__button { min-height: 36px; padding: 0.3rem 0.75rem; }
+}
+
+@media (max-width: 380px) {
+  .answer-notes { gap: 0.5rem; }
+  .answer-notes .answer-note { min-height: 50px; font-size: 1.25rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .question-window__fit { transition: none; }
+  .question-window .digit-revealed,
+  .question-window .ld-revealed { animation: none; }
+}

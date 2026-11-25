@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameState } from '../types/game.types';
-import { BOARD_REVEAL_LIMIT_MS, DICE_ROLL_LIMIT_MS, JAIL_TRANSFER_HOLD_MS, SCENE_FALLBACK_DELAY_MS, TOKEN_STEP_MS } from './board.animation';
+import { BOARD_REVEAL_LIMIT_MS, DICE_ROLL_LIMIT_MS, DUEL_CLASH, JAIL_TRANSFER_HOLD_MS, MAX_BACKWARD_WALK, SCENE_FALLBACK_DELAY_MS, TOKEN_STEP_MS } from './board.animation';
+import { movementKey } from '../utils/boardPresentation';
 import { BoardSceneBoundary, DelayedFallback, graphicsSupport } from './BoardRendering';
 import { loadTabletopScene } from './board.preload';
 import { FlatBoard } from './flat/FlatBoard';
 import type { CameraMode } from './tabletop/camera';
-import type { TableCardDraw } from './board.types';
+import type { BoardDuel, TableCardDraw } from './board.types';
 import { useHudInsets } from './tabletop/useViewportPreferences';
 import './Board.css';
 
@@ -33,6 +34,22 @@ interface Props {
   onRouteChange?: (route: { label: string | null; moving: boolean }) => void;
   /** A Challenge Card being drawn from the deck on the board. */
   cardDraw?: TableCardDraw | null;
+  /** A Math Duel's pieces crash together: 0 for the first hit, 1 for the harder second. */
+  onClashHit?: (hit: number) => void;
+}
+
+/**
+ * After a Math Duel's second hit, while the pieces settle, the board dims
+ * towards the duel card's backdrop. Once the card is dealt, this dim fades out
+ * beneath it, so the fight flows into the duel without a jump.
+ */
+function DuelVeil({ bumpAt, handover }: { bumpAt: number; handover: boolean }) {
+  const [delay] = useState(() => bumpAt + DUEL_CLASH.fightMs - 250 - performance.now());
+  return (
+    <div className={`duel-veil${handover ? ' duel-veil--handover' : ''}`} aria-hidden="true">
+      <div className="duel-veil__dim" style={{ animationDelay: `${delay}ms` }} />
+    </div>
+  );
 }
 
 export function Board({
@@ -46,6 +63,7 @@ export function Board({
   onScenesReady,
   onRouteChange,
   cardDraw = null,
+  onClashHit,
 }: Props) {
   const { players, properties } = gameState;
   const boardElement = useRef<HTMLDivElement>(null);
@@ -74,12 +92,25 @@ export function Board({
   const walkRef = useRef(walk);
   const [arrivalHeld, setArrivalHeld] = useState(false);
   const insets = useHudInsets();
-  const completedMovementRoll = useRef<number | null>(null);
+  const completedMovement = useRef<string | null>(null);
+  // Landing on someone else's property starts a Math Duel: the pieces clash first.
+  const [clash, setClash] = useState<(BoardDuel & { rollId: number }) | null>(null);
+  const clashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(clashTimer.current), []);
+  // Each hit of the fight is heard as it lands.
+  useEffect(() => {
+    if (!clash) return;
+    const timers = DUEL_CLASH.hits.map((hit, index) =>
+      setTimeout(() => callbacks.current.onClashHit?.(index), Math.max(0, (clash.bumpAt ?? performance.now()) + hit - performance.now())));
+    return () => timers.forEach(clearTimeout);
+  }, [clash]);
+  const ownership = useRef({ players, properties });
+  ownership.current = { players, properties };
   const diceStatus = useRef({ rollId: 0, rolling: false });
   const activeRollId = useRef(gameState.diceRollId);
   activeRollId.current = gameState.diceRollId;
-  const callbacks = useRef({ onDiceRollingChange, onMovementChange, onMovementStep, onMovementComplete, onScenesReady, onRouteChange });
-  callbacks.current = { onDiceRollingChange, onMovementChange, onMovementStep, onMovementComplete, onScenesReady, onRouteChange };
+  const callbacks = useRef({ onDiceRollingChange, onMovementChange, onMovementStep, onMovementComplete, onScenesReady, onRouteChange, onClashHit });
+  callbacks.current = { onDiceRollingChange, onMovementChange, onMovementStep, onMovementComplete, onScenesReady, onRouteChange, onClashHit };
   const diceAnimating = gameState.diceRollId > 0 && settledRollId !== gameState.diceRollId;
   // Money and status broadcasts must not restart the current hop's timer.
   const targetPositionsJson = JSON.stringify(Object.fromEntries(players.map((player) => [player.id, player.position])));
@@ -166,6 +197,7 @@ export function Board({
     const targets = targetPositions;
     const isMovementPhase = gameState.turnPhase === 'MOVING';
     const rollId = gameState.diceRollId;
+    const movement = movementKey({ diceRollId: gameState.diceRollId, cardMove: gameState.cardMove });
     const jailed = new Set(jailedPlayerIds.split(','));
     // "Go to jail" is a direct transfer, not a walk forward through Mula.
     const isJailTransfer = (id: string, target: number) =>
@@ -186,15 +218,23 @@ export function Board({
           continue;
         }
         if (position === target) continue;
-        const forward = (target - position + gameState.tiles.length) % gameState.tiles.length;
-        const isWalkingMove = forward <= 12 && !isJailTransfer(id, target);
-        next[id] = isWalkingMove ? (position + 1) % gameState.tiles.length : target;
+        const tileCount = gameState.tiles.length;
+        const forward = (target - position + tileCount) % tileCount;
+        const backward = tileCount - forward;
+        const jailTransfer = isJailTransfer(id, target);
+        // Dice only ever move forward; "Undur!" walks back, one space at a time.
+        const isBackwardMove = forward > 12 && backward <= MAX_BACKWARD_WALK && !jailTransfer;
+        const isWalkingMove = (forward <= 12 && !jailTransfer) || isBackwardMove;
+        const distance = isBackwardMove ? backward : forward;
+        next[id] = !isWalkingMove ? target
+          : isBackwardMove ? (position - 1 + tileCount) % tileCount
+            : (position + 1) % tileCount;
         if (isWalkingMove) callbacks.current.onMovementStep?.(next[id], id);
         if (id === rollerId) {
           const previous = walkRef.current;
           walkRef.current = {
             step: isWalkingMove ? (previous?.step ?? 0) + 1 : 0,
-            total: isWalkingMove ? previous?.total || forward : 0,
+            total: isWalkingMove ? previous?.total || distance : 0,
             tile: next[id],
             id: (previous?.id ?? 0) + 1,
           };
@@ -222,9 +262,19 @@ export function Board({
           setArrivalHeld(true);
           callbacks.current.onMovementChange?.(false);
         }
-        if (isMovementPhase && completedMovementRoll.current !== rollId) {
-          completedMovementRoll.current = rollId;
-          callbacks.current.onMovementComplete?.();
+        if (isMovementPhase && completedMovement.current !== movement) {
+          completedMovement.current = movement;
+          const owner = didMove && rollerId !== undefined ? duelOwnerAt(targets[rollerId], rollerId) : null;
+          if (owner && rollerId !== undefined) {
+            // The clash plays before this screen reports the move finished.
+            setClash({ visitorId: rollerId, ownerId: owner, tile: targets[rollerId], bumpAt: performance.now() + DUEL_CLASH.bumpAfterMs, rollId });
+            clearTimeout(clashTimer.current);
+            clashTimer.current = setTimeout(() => {
+              if (activeRollId.current === rollId) callbacks.current.onMovementComplete?.();
+            }, DUEL_CLASH.totalMs);
+          } else {
+            callbacks.current.onMovementComplete?.();
+          }
         }
       }
     };
@@ -236,7 +286,15 @@ export function Board({
       timer = setTimeout(step, holdOnJailTile ? JAIL_TRANSFER_HOLD_MS : 0);
     }
     return () => clearTimeout(timer);
-  }, [diceAnimating, gameState.diceRollId, gameState.tiles.length, gameState.turnPhase, jailIndex, jailedPlayerIds, rollerId, targetPositions]);
+  }, [diceAnimating, gameState.diceRollId, gameState.cardMove, gameState.tiles.length, gameState.turnPhase, jailIndex, jailedPlayerIds, rollerId, targetPositions]);
+
+  /** Whose property this space is, when landing on it starts a Math Duel (as the server decides). */
+  function duelOwnerAt(tile: number | undefined, visitorId: string): string | null {
+    if (tile === undefined) return null;
+    const ownerId = ownership.current.properties.find((property) => property.tileIndex === tile)?.ownerId ?? null;
+    const owner = ownership.current.players.find((player) => player.id === ownerId);
+    return owner && owner.id !== visitorId && !owner.isBankrupt ? owner.id : null;
+  }
 
   // The arrival view stays until the turn moves on, or briefly into END_TURN.
   const turnPhase = gameState.turnPhase;
@@ -259,14 +317,31 @@ export function Board({
         : arrivalHeld || LANDING_PHASES.has(turnPhase) ? 'landing'
           : 'overview';
 
+  // A duel on the board: from the clash until the duel is settled, the owner's
+  // piece stands on the landed space beside the visitor's, facing it.
+  const duelOwner = gameState.pendingTileEvent?.propertyOwner ?? null;
+  const duelTile = gameState.pendingTileEvent?.tileIndex ?? null;
+  const diceRollId = gameState.diceRollId;
+  const duel = useMemo<BoardDuel | null>(() => {
+    if (clash && clash.rollId === diceRollId && (turnPhase === 'MOVING' || turnPhase === 'MATH_DUEL')) {
+      return { visitorId: clash.visitorId, ownerId: clash.ownerId, tile: clash.tile, bumpAt: clash.bumpAt };
+    }
+    if (turnPhase === 'MATH_DUEL' && duelOwner && duelTile !== null && rollerId !== undefined && duelOwner !== rollerId) {
+      return { visitorId: rollerId, ownerId: duelOwner, tile: duelTile, bumpAt: null };
+    }
+    return null;
+  }, [clash, diceRollId, turnPhase, duelOwner, duelTile, rollerId]);
+
   const visualPlayers = useMemo(() => players.map((player) => ({
     ...player,
-    position: visualPositions[player.id] ?? player.position,
-  })), [players, visualPositions]);
+    position: duel && player.id === duel.ownerId ? duel.tile : visualPositions[player.id] ?? player.position,
+  })), [players, visualPositions, duel]);
   const roller = visualPlayers[gameState.currentPlayerIndex];
   const routeLabel = moving && walk && walk.total > 0
     ? `${gameState.tiles[walk.tile]?.name ?? ''} · ${walk.step} of ${walk.total}`
-    : !moving && cameraMode === 'landing' && roller
+    : !moving && duel?.bumpAt != null
+      ? `Math Duel at ${gameState.tiles[duel.tile]?.name ?? ''}!`
+      : !moving && cameraMode === 'landing' && roller
       ? `${roller.isInJail ? 'In' : 'Landed on'} ${gameState.tiles[roller.position]?.name ?? ''}`
       : null;
   // The turn banner shows the route line, so the board draws no label of its own.
@@ -287,13 +362,14 @@ export function Board({
     tiles: gameState.tiles,
     properties,
     currentPlayerIndex: gameState.currentPlayerIndex,
-    highlightTile: moving || diceAnimating ? null : selectedTile,
+    highlightTile: moving || diceAnimating ? null : duel ? duel.tile : selectedTile,
     stepTile,
     dice,
     insets,
     onTileSelect,
     onReady: handleTokenSceneReady,
     cardDraw,
+    duel,
   };
   const flatBoard = <FlatBoard {...view} dice3D={dice3D} cameraMode={cameraMode} />;
 
@@ -313,6 +389,7 @@ export function Board({
           </Suspense>
         </BoardSceneBoundary>
       ) : flatBoard}
+      {duel?.bumpAt != null && <DuelVeil key={duel.bumpAt} bumpAt={duel.bumpAt} handover={turnPhase === 'MATH_DUEL'} />}
       {/* Keyboard and screen-reader access to every space; both boards are pointer-only. */}
       <nav className="board-space-list" aria-label="Board spaces">
         {gameState.tiles.map((tile) => (

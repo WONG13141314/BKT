@@ -99,10 +99,21 @@ export function forwardSteps(from: number, to: number): number {
   return (wrapTile(to) - wrapTile(from) + TILE_COUNT) % TILE_COUNT;
 }
 
-/** The next `count` spaces after `from`, stopping at `to`. */
+/** One space apart, either way round: a single hop of a walk. */
+export function isOneSpace(from: number, to: number): boolean {
+  const steps = forwardSteps(from, to);
+  return steps === 1 || steps === TILE_COUNT - 1;
+}
+
+/**
+ * The next `count` spaces on the way from `from` to `to`, stopping at `to`.
+ * A short way back ("Undur!") is walked backwards, so those spaces lie behind.
+ */
 export function spacesAhead(from: number, to: number, count: number): number[] {
-  const steps = Math.min(count, forwardSteps(from, to));
-  return Array.from({ length: steps }, (_, i) => wrapTile(from + i + 1));
+  const forward = forwardSteps(from, to);
+  const back = forward > TILE_COUNT / 2 && TILE_COUNT - forward <= 3;
+  const steps = Math.min(count, back ? TILE_COUNT - forward : forward);
+  return Array.from({ length: steps }, (_, i) => wrapTile(back ? from - i - 1 : from + i + 1));
 }
 
 // ---- The route field ----

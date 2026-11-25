@@ -9,20 +9,40 @@ export type GraphicsSupport = 'hardware' | 'software' | 'none';
 
 let support: GraphicsSupport | null = null;
 
+/**
+ * Names of renderers that draw on the processor. Some browsers use one without
+ * reporting a performance caveat; measured, the full table then runs at about
+ * 3 frames a second, where the flat board holds 60.
+ */
+const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+
 /** Probed once per page; the probe's contexts are released straight away. */
 export function graphicsSupport(): GraphicsSupport {
   if (support) return support;
-  const probe = (options?: WebGLContextAttributes) => {
+  // For checking the flat board on a computer that has 3D: in the browser
+  // console, localStorage.setItem('mm.graphics', 'software') or 'none', then
+  // reload. Remove the key to go back to normal.
+  try {
+    const forced = localStorage.getItem('mm.graphics');
+    if (forced === 'software' || forced === 'none') return (support = forced);
+  } catch { /* Storage unavailable: probe as usual. */ }
+  /** The renderer's name ('' if it is not given), or null with no 3D at all. */
+  const probe = (options?: WebGLContextAttributes): string | null => {
     try {
       const context = document.createElement('canvas').getContext('webgl2', options);
-      context?.getExtension('WEBGL_lose_context')?.loseContext();
-      return !!context;
+      if (!context) return null;
+      const info = context.getExtension('WEBGL_debug_renderer_info');
+      const name = `${info ? context.getParameter(info.UNMASKED_RENDERER_WEBGL) : ''} ${context.getParameter(context.RENDERER) ?? ''}`;
+      context.getExtension('WEBGL_lose_context')?.loseContext();
+      return name;
     } catch {
-      return false;
+      return null;
     }
   };
   // Browsers refuse this flag when they would draw in software.
-  support = probe({ failIfMajorPerformanceCaveat: true }) ? 'hardware' : probe() ? 'software' : 'none';
+  const fast = probe({ failIfMajorPerformanceCaveat: true });
+  if (fast !== null) support = SOFTWARE_RENDERER.test(fast) ? 'software' : 'hardware';
+  else support = probe() !== null ? 'software' : 'none';
   return support;
 }
 

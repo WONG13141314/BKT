@@ -15,6 +15,9 @@ export type SoundEffect =
   | 'correct'
   | 'incorrect'
   | 'duel'
+  | 'clash'
+  | 'coin'
+  | 'clashBig'
   | 'jail'
   | 'jailEscape'
   | 'house'
@@ -167,6 +170,28 @@ export class AudioEngine {
         this.tone(146.83, now, .25, .065, 'sawtooth', 220);
         this.tone(440, now + .11, .18, .04, 'triangle');
         this.tone(587.33, now + .2, .24, .045, 'triangle');
+        break;
+      // A Math Duel's two hits: a cartoon thump and crack; the second lands harder and rings.
+      case 'clash':
+        this.tone(160, now, .2, .11, 'sine', 52);
+        this.noise(now, .14, .12, 850, 'lowpass', 220);
+        this.noise(now, .05, .07, 3400, 'highpass');
+        this.tone(420, now, .09, .035, 'square', 210);
+        break;
+      // A coin or note landing on a balance: a small bright clink.
+      case 'coin': {
+        const pitch = 1975 + Math.random() * 240;
+        this.tone(pitch, now, .07, .022, 'triangle');
+        this.tone(pitch * 1.5, now + .018, .1, .014, 'sine');
+        break;
+      }
+      case 'clashBig':
+        this.tone(130, now, .32, .14, 'sine', 40);
+        this.noise(now, .22, .15, 1100, 'lowpass', 160);
+        this.noise(now, .07, .09, 3800, 'highpass');
+        this.tone(360, now, .12, .045, 'square', 160);
+        this.tone(1318.51, now + .06, .32, .03, 'triangle');
+        this.tone(1760, now + .1, .38, .026, 'triangle');
         break;
       case 'jail':
         this.tone(1760, now, .16, .035, 'square', 520);

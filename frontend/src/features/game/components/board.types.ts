@@ -39,4 +39,14 @@ export interface BoardViewProps {
   onReady: () => void;
   /** A Challenge Card being drawn from the deck, or null. */
   cardDraw: TableCardDraw | null;
+  /** A Math Duel on the board: the two pieces face each other on the landed space. */
+  duel?: BoardDuel | null;
+}
+
+export interface BoardDuel {
+  visitorId: string;
+  ownerId: string;
+  tile: number;
+  /** When the two pieces bump (performance.now() time), or null once that has played. */
+  bumpAt: number | null;
 }

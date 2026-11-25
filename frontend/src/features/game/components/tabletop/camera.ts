@@ -147,7 +147,11 @@ export function travelShot(
     target.lerp(lead, 0.4);
   }
   // Aim slightly inwards, which sits the piece in the lower part of the frame.
-  const inward = new Vector3(-back.x, 0, -back.z).normalize().multiplyScalar(mix(0.35, 0.6));
+  // On tablets and phones the deed sheet rises over that part of the screen
+  // while a landed space is shown, so there the aim goes the other way and the
+  // piece sits in the upper part, clear of the sheet.
+  const sheetBelow = landing && viewport.width < 1100 && !(viewport.height <= 500 && viewport.width > viewport.height);
+  const inward = new Vector3(-back.x, 0, -back.z).normalize().multiplyScalar(sheetBelow ? -0.8 : mix(0.35, 0.6));
   target.add(inward);
 
   const fitted = fitDistance(points, target, back, viewport, mix(1.45, 1.12));

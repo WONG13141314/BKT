@@ -10,6 +10,8 @@ export interface RealtimeSocket {
   timeout(milliseconds: number): { emit(event: string, ...args: any[]): unknown };
   removeAllListeners(event?: string): unknown;
   close(): unknown;
+  /** Ask an open link to prove it is alive now, and replace it if it stays silent. */
+  checkConnection?(): void;
 }
 
 interface PendingAcknowledgement {
@@ -24,9 +26,11 @@ interface ResumeEvent {
 }
 
 const HANDSHAKE_TIMEOUT_MS = 10_000;
-const HEARTBEAT_INTERVAL_MS = 25_000;
-const HEARTBEAT_TIMEOUT_MS = 60_000;
-/** After the tab returns or the network comes back, a silent link is replaced this quickly. */
+// A link that died without closing (school Wi-Fi dropping out) used to go
+// unnoticed for over a minute, with every tap in that time silently lost.
+const HEARTBEAT_INTERVAL_MS = 10_000;
+const HEARTBEAT_TIMEOUT_MS = 25_000;
+/** After the tab returns, the network comes back or an answer is sent, a silent link is replaced this quickly. */
 const RESUME_PROBE_TIMEOUT_MS = 3_000;
 const MAX_RETRY_DELAY_MS = 5_000;
 const DEFAULT_ACK_TIMEOUT_MS = 5_000;
@@ -120,18 +124,26 @@ export class WebSocketEventSocket implements RealtimeSocket {
   private readonly handleResume = (): void => {
     if (this.closed || document.visibilityState === 'hidden') return;
     if (this.connected && this.socket) {
-      if (this.probeTimer) return;
-      const sentAt = Date.now();
-      try { this.socket.send('ping'); } catch { this.loseConnection('resume probe failed'); return; }
-      this.probeTimer = setTimeout(() => {
-        this.probeTimer = undefined;
-        if (this.connected && this.lastPongAt < sentAt) this.loseConnection('resume probe timeout');
-      }, RESUME_PROBE_TIMEOUT_MS);
+      this.checkConnection();
     } else if (!this.socket) {
       this.retryAttempt = 0;
       this.scheduleReconnect();
     }
   };
+
+  /**
+   * An open link must answer a ping quickly or it is replaced. Reconnecting
+   * restores the current game, so a tap the dead link swallowed can be made again.
+   */
+  checkConnection(): void {
+    if (this.closed || !this.connected || !this.socket || this.probeTimer) return;
+    const sentAt = Date.now();
+    try { this.socket.send('ping'); } catch { this.loseConnection('connection probe failed'); return; }
+    this.probeTimer = setTimeout(() => {
+      this.probeTimer = undefined;
+      if (this.connected && this.lastPongAt < sentAt) this.loseConnection('connection probe timeout');
+    }, RESUME_PROBE_TIMEOUT_MS);
+  }
 
   private notify(event: string, ...args: any[]): void {
     for (const listener of [...(this.listeners.get(event) ?? [])]) listener(...args);

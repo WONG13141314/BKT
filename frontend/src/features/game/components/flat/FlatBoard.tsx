@@ -241,6 +241,7 @@ export function FlatBoard(props: FlatBoardProps) {
           players={players}
           frame={frame}
           stage={stage}
+          duel={props.duel}
         />
       )}
       {cardDraw && frame.size > 0 && (
@@ -291,10 +292,12 @@ function FlatBasicDice({ dice }: { dice: BoardDice }) {
     callbacks.current.onRollingChange(true);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let cancelled = false;
-    void import('../dice.throw').then(({ buildThrowPlan, throwDurationMs, throwSeed }) => {
+    // `dice.plan` holds only the timing; `dice.throw` would bring the whole 3D
+    // library to a computer that cannot draw 3D.
+    void import('../dice.plan').then(({ throwDurationMs, throwRecording, throwSeed }) => {
       if (cancelled) return;
-      const plan = buildThrowPlan(rollId, throwSeed(rollId, values), values.filter((value) => value >= 1 && value <= 6));
-      timer = setTimeout(() => callbacks.current.onRollingChange(false), throwDurationMs(plan.recording));
+      const duration = throwDurationMs(throwRecording(throwSeed(rollId, values)));
+      timer = setTimeout(() => callbacks.current.onRollingChange(false), duration);
     });
     return () => {
       cancelled = true;

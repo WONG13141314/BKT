@@ -1,5 +1,8 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import { DICE_RECORDINGS, POSITION_SCALE, RECORDED_FPS, type DiceRecording } from './dice.recordings';
+import { throwRecording } from './dice.plan';
+
+export { throwDurationMs, throwSeed } from './dice.plan';
 
 export type Vec3Tuple = [number, number, number];
 export type QuaternionTuple = [number, number, number, number];
@@ -23,13 +26,8 @@ const FACE_NORMALS: Record<number, Vector3> = {
   3: new Vector3(0, 0, 1), 4: new Vector3(0, 0, -1),
 };
 
-/** Every screen derives the same throw from the server's roll. */
-export function throwSeed(rollId: number, values: readonly number[]): number {
-  return ((rollId * 1_103_515_245) ^ ((values[0] ?? 0) * 12_345) ^ ((values[1] ?? 0) * 2_654_435_761)) >>> 0;
-}
-
 export function buildThrowPlan(rollId: number, seed: number, values: number[]): ThrowPlan {
-  const recording = seed % DICE_RECORDINGS.length;
+  const recording = throwRecording(seed);
   const { top } = DICE_RECORDINGS[recording];
   return {
     id: rollId,
@@ -66,11 +64,6 @@ function samples(index: number): Int16Array {
     decoded.set(index, data);
   }
   return data;
-}
-
-/** How long a recorded throw lasts, in milliseconds. */
-export function throwDurationMs(recording: number): number {
-  return ((DICE_RECORDINGS[recording].frames - 1) / RECORDED_FPS) * 1000;
 }
 
 const from = new Quaternion();

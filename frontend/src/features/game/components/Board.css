@@ -95,3 +95,30 @@
 }
 
 .board-space-list button[aria-pressed='true'] { background: #ffbd19; }
+
+/*
+ * A Math Duel: after the second hit the board dims towards the duel card's
+ * backdrop; once the card is dealt the dim fades out beneath it.
+ */
+.duel-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  transition: opacity 0.5s ease 0.35s;
+}
+
+.duel-veil--handover { opacity: 0; }
+
+.duel-veil__dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.38);
+  opacity: 0;
+  animation: duel-veil-in 0.6s ease-in-out both;
+}
+
+@keyframes duel-veil-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

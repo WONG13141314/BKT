@@ -20,16 +20,18 @@ export interface FlatFrame {
 
 /**
  * The screen edges the interface's panels take, matching GamePage.css. The
- * board fills everything else: it may run under the action buttons, which
- * hide while a piece walks, and a landed space is shown close up above them.
+ * board fills everything else. The bottom edge leaves room for one row of
+ * action buttons: the board used to run under them, which hid its whole
+ * bottom row (the spaces just after GO, and the jail) behind "Roll Dice".
  */
 export function flatInsets(width: number, height: number): SafeInsets {
   // Short landscape phones: the deed and actions sit in a right-hand column.
   if (height <= 500 && width > height) return { top: 54, right: 296, bottom: 8, left: 8 };
   // Tablets and phones: the players run along the top below the turn banner.
-  if (width < 1100) return { top: 115, right: 8, bottom: 12, left: 8 };
+  if (width < 1100) return { top: 115, right: 8, bottom: 96, left: 8 };
   // Desktop: players on the left, the deed on the right, the banner on top.
-  return { top: 76, right: 324, bottom: 12, left: 284 };
+  // (The buttons with their countdown line start 113 px above the bottom edge.)
+  return { top: 76, right: 324, bottom: 116, left: 284 };
 }
 
 export function flatFrame(width: number, height: number): FlatFrame {
@@ -37,11 +39,14 @@ export function flatFrame(width: number, height: number): FlatFrame {
   const freeWidth = Math.max(0, width - insets.left - insets.right);
   const freeHeight = Math.max(0, height - insets.top - insets.bottom);
   const size = Math.max(120, Math.min(freeWidth, freeHeight));
+  // A tall screen (a phone held upright) has spare height. The board sits at
+  // the top of it, clear of the deed sheet that rises from the bottom edge.
+  const upright = width < 700 && freeHeight > size;
   return {
     unit: size / BOARD_EDGE,
     size,
     left: insets.left + (freeWidth - size) / 2,
-    top: insets.top + (freeHeight - size) / 2,
+    top: insets.top + (upright ? 8 : (freeHeight - size) / 2),
   };
 }
 
@@ -76,8 +81,8 @@ export function patchStyle(frame: FlatFrame, x: number, z: number, width: number
 const LANDING_SCALE = 0.42;
 
 /**
- * The landing close-up: a landed space shown upright and large where the 3D
- * camera frames it (the middle of the screen the 3D interface leaves open).
+ * The landing close-up: a landed space shown upright and large over the middle
+ * of the board, as large as the 3D camera frames a landing.
  * Returns its size, its pixels per board unit, and its shown and hidden
  * transforms. It appears in place with a slight grow rather than flying out
  * from its space: without the graphics chip, everything a moving card passes
@@ -89,8 +94,18 @@ export function landingCard(frame: FlatFrame, width: number, height: number, ind
   const freeHeight = Math.max(0, height - insets.top - insets.bottom);
   const place = tilePlacement(index);
   const depth = place.depth - TILE_GAP;
-  const unit = Math.max(frame.unit, (LANDING_SCALE * Math.min(freeWidth, freeHeight)) / depth);
-  const centre: [number, number] = [insets.left + freeWidth / 2, insets.top + freeHeight / 2];
+  let unit = Math.max(frame.unit, (LANDING_SCALE * Math.min(freeWidth, freeHeight)) / depth);
+  // Centred on the board itself, so it is never behind a panel the board avoids.
+  const centre: [number, number] = [frame.left + frame.size / 2, frame.top + frame.size / 2];
+  if (width < 1100 && !(height <= 500 && width > height)) {
+    // Tablets and phones: the deed sheet rises over the lower part of the
+    // screen (measured: from about 56% of the height down). The close-up sits
+    // in the band above it, and is no taller than that band.
+    const bandTop = flatInsets(width, height).top;
+    const bandBottom = height * 0.56;
+    centre[1] = (bandTop + bandBottom) / 2;
+    unit = Math.min(unit, Math.max(frame.unit, (bandBottom - bandTop - 24) / depth));
+  }
   return {
     unit,
     width: (place.width - TILE_GAP) * unit,

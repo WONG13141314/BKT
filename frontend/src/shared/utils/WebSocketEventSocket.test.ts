@@ -172,14 +172,33 @@ describe('native game event transport', () => {
   it('uses literal heartbeat auto-responses and recovers a stalled connection', () => {
     const socket = TestWebSocket.instances[0];
     socket.receive({ event: 'connect', data: { id: 'one' } });
-    vi.advanceTimersByTime(25_000);
+    vi.advanceTimersByTime(10_000);
     expect(socket.sent).toEqual(['ping']);
     socket.receiveText('pong');
-    vi.advanceTimersByTime(50_000);
+    vi.advanceTimersByTime(20_000);
     expect(client.connected).toBe(true);
-    vi.advanceTimersByTime(25_000);
+    // No reply for over 25 seconds: the link is dead even though it never closed.
+    vi.advanceTimersByTime(10_000);
     expect(client.connected).toBe(false);
     vi.advanceTimersByTime(500);
+    expect(TestWebSocket.instances).toHaveLength(2);
+  });
+
+  it('checks the link on request, and replaces one that does not reply within three seconds', () => {
+    const socket = TestWebSocket.instances[0];
+    socket.receive({ event: 'connect', data: { id: 'one' } });
+
+    client.checkConnection();
+    client.checkConnection();
+    expect(socket.sent).toEqual(['ping']);
+    socket.receiveText('pong');
+    vi.advanceTimersByTime(3_000);
+    expect(client.connected).toBe(true);
+
+    client.checkConnection();
+    vi.advanceTimersByTime(3_000);
+    expect(client.connected).toBe(false);
+    vi.advanceTimersByTime(1);
     expect(TestWebSocket.instances).toHaveLength(2);
   });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BOARD_HALF, CENTRE_SIZE, forwardSteps, nearestAngle, outwardAzimuth, spacesAhead, TILE_COUNT, pieceFacing, tilePlacement, tokenSpot,
+  BOARD_HALF, CENTRE_SIZE, forwardSteps, isOneSpace, nearestAngle, outwardAzimuth, spacesAhead, TILE_COUNT, pieceFacing, tilePlacement, tokenSpot,
 } from './board.layout';
 import { overviewShot, shotPosition, springStep, travelShot, type CameraViewport } from './camera';
 
@@ -83,6 +83,13 @@ describe('3D board layout', () => {
     expect(forwardSteps(18, 3)).toBe(5);
     expect(spacesAhead(18, 3, 3)).toEqual([19, 0, 1]);
     expect(spacesAhead(18, 19, 3)).toEqual([19]);
+  });
+
+  it('walks a short way back ("Undur!") one space at a time', () => {
+    expect(spacesAhead(1, 19, 3)).toEqual([0, 19]);
+    expect(isOneSpace(0, 19)).toBe(true);
+    expect(isOneSpace(4, 5)).toBe(true);
+    expect(isOneSpace(4, 6)).toBe(false);
   });
 });
 

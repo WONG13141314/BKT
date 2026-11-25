@@ -118,6 +118,14 @@
   justify-content: center;
 }
 
+/* A decision has three buttons. A wider dock keeps them on one row, so it stays
+   one row tall and clear of the bottom row of the board. */
+@media (min-width: 1100px) {
+  .hud-dock:has(.game-action-dock--decision) {
+    width: min(780px, calc(100% - 2 * var(--hud-gap)));
+  }
+}
+
 @keyframes hud-slide-in {
   from { opacity: 0; transform: translateX(12px); }
   to { opacity: 1; transform: translateX(0); }
@@ -125,7 +133,15 @@
 
 /* Tablets and phones: players run along the top, details sit above the dock. */
 @media (max-width: 1099px) {
-  .game-hud { --hud-gap: 8px; }
+  /* The deed and the actions stack from the bottom edge. The deed used to sit
+     a fixed distance up, so a taller row of buttons covered its last lines. */
+  .game-hud {
+    --hud-gap: 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: var(--hud-gap);
+  }
 
   .game-hud .hud-left {
     top: 54px;
@@ -140,22 +156,24 @@
   /* The banner carries the live story here; the log needs the wide layout. */
   .game-hud .table-feed { display: none; }
 
+  /* While a card is drawn, the card itself says what it is: the sheet for the
+     "Challenge Card" space only repeated it and covered the card's lower half. */
+  .game-hud--card .hud-details { display: none; }
+
   .hud-details {
-    top: auto;
-    left: var(--hud-gap);
-    right: var(--hud-gap);
-    bottom: calc(76px + env(safe-area-inset-bottom));
+    position: static;
+    margin: 0 var(--hud-gap);
     width: auto;
-    max-height: 40dvh;
+    max-height: 36dvh;
+    flex: 0 1 auto;
     animation-name: hud-rise-in;
   }
 
   .hud-dock {
-    left: 0;
-    right: 0;
-    bottom: 0;
+    position: static;
     width: auto;
     transform: none;
+    flex: none;
   }
 }
 
@@ -169,6 +187,8 @@
   .game-hud .hud-left { display: none; }
 
   .hud-details {
+    position: absolute;
+    margin: 0;
     top: 54px;
     right: var(--hud-gap);
     left: auto;
@@ -178,6 +198,7 @@
   }
 
   .hud-dock {
+    position: absolute;
     left: auto;
     right: var(--hud-gap);
     bottom: var(--hud-gap);

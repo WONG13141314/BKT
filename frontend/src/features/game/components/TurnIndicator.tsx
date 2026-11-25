@@ -40,14 +40,14 @@ export function getTurnStatus({
   if (isMyTurn) {
     switch (turnPhase) {
       case 'ROLL_PHASE': return 'Roll the dice';
-      case 'MOVING': return 'Moving your token';
+      case 'MOVING': return routeLabel ?? 'Moving your token';
       case 'BUY_DECISION': return `${space} · offer, buy or skip`;
       case 'SMART_BUY_CHALLENGE': return `Answer for the bank offer on ${space}`;
       case 'CARD_DRAW': return 'Draw your Challenge Card';
       case 'CARD_MATH_CHALLENGE': return 'Answer the Challenge Card';
       case 'JAIL_DECISION': return `In ${spaceName ?? 'jail'} · choose how to leave`;
       case 'JAIL_CHALLENGE': return 'Answer to escape';
-      case 'MATH_DUEL': return 'Rent Defence duel!';
+      case 'MATH_DUEL': return 'Math Duel!';
       case 'END_TURN': return routeLabel ? `${routeLabel} · end your turn when ready` : 'Review the board, then end turn';
       default: return routeLabel;
     }
@@ -55,7 +55,7 @@ export function getTurnStatus({
 
   switch (turnPhase) {
     case 'ROLL_PHASE': return 'Getting ready to roll';
-    case 'MOVING': return 'Moving';
+    case 'MOVING': return routeLabel ?? 'Moving';
     case 'BUY_DECISION': return `Deciding whether to buy ${space}`;
     case 'SMART_BUY_CHALLENGE': return `Answering for a bank offer on ${space}`;
     case 'CARD_DRAW': return 'Drawing a Challenge Card';
@@ -63,7 +63,7 @@ export function getTurnStatus({
     case 'JAIL_DECISION': return `In ${spaceName ?? 'jail'} · deciding how to leave`;
     case 'JAIL_CHALLENGE': return 'Answering to escape jail';
     // A duel involves the owner too, so it is never just "their" turn.
-    case 'MATH_DUEL': return 'Rent Defence duel';
+    case 'MATH_DUEL': return 'Math Duel';
     case 'END_TURN': return routeLabel ? `${routeLabel} · finishing turn` : 'Finishing turn';
     default: return routeLabel;
   }

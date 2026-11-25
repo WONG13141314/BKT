@@ -11,11 +11,11 @@ import type { BoardViewProps, TableCardDraw } from '../board.types';
 import { COLOR_GROUP_PRESENTATION } from '../../config/board.presentation';
 import { TableDice } from '../TableDice';
 import {
-  CARD_PRESENT, cardDrawFrame, hopFrame, landingSquash, SPACE_LIFT, STEP_FLASH_SECONDS, TOKEN_HOP_HEIGHT,
+  CARD_PRESENT, cardDrawFrame, DUEL_CLASH, duelFightFrame, hopFrame, landingSquash, SPACE_LIFT, STEP_FLASH_SECONDS, TOKEN_HOP_HEIGHT,
   TOKEN_HOP_SECONDS, TOKEN_JUMP_HEIGHT, TOKEN_JUMP_SECONDS, TURN_HOP,
 } from '../board.animation';
 import {
-  BAND_DEPTH, BOARD_EDGE, CARD_SIZE, CENTRE_SIZE, DECK_COUNT, DECK_SCALE, DECK_SPOT, forwardSteps, nearestAngle, pieceFacing, SURFACE_Y, TILE_COUNT, TILE_GAP,
+  BAND_DEPTH, BOARD_EDGE, CARD_SIZE, CENTRE_SIZE, DECK_COUNT, DECK_SCALE, DECK_SPOT, isOneSpace, nearestAngle, pieceFacing, SURFACE_Y, TILE_COUNT, TILE_GAP,
   RING_RADIUS, tilePlacement, tokenSpot, wrapTile,
 } from './board.layout';
 import { CameraRig, type TokenMotion } from './CameraRig';
@@ -72,6 +72,23 @@ function TabletopWorld(props: TabletopSceneProps) {
     });
     return new Map([...byTile.values()].flatMap((ids) => ids.map((id, slot) => [id, { slot, count: ids.length }] as const)));
   }, [props.players]);
+  // A Math Duel: where each duellist stands, so they can face and bump each other.
+  const duel = props.duel ?? null;
+  const duelSpots = useMemo(() => {
+    if (!duel) return null;
+    const visitor = slots.get(duel.visitorId);
+    const owner = slots.get(duel.ownerId);
+    if (!visitor || !owner) return null;
+    return {
+      [duel.visitorId]: tokenSpot(duel.tile, owner.slot, owner.count),
+      [duel.ownerId]: tokenSpot(duel.tile, visitor.slot, visitor.count),
+    } as Record<string, [number, number]>;
+  }, [duel, slots]);
+  // Each hit of a duel shakes the camera; the second one harder.
+  const fightAt = duel?.bumpAt ?? null;
+  const shakes = useMemo(() => fightAt !== null
+    ? DUEL_CLASH.hits.map((hit, index) => ({ at: fightAt + hit, power: index === 0 ? 1 : 1.6 }))
+    : null, [fightAt]);
   const ownership = useMemo(() => new Map(props.properties.map((property) => [property.tileIndex, {
     colour: props.players.find((player) => player.id === property.ownerId)?.color ?? null,
     house: property.isLeveledUp,
@@ -124,9 +141,15 @@ function TabletopWorld(props: TabletopSceneProps) {
             active={player.id === active?.id}
             motion={motion.current}
             lifts={lifts.current}
+            face={duelSpots?.[player.id] ?? null}
+            bumpAt={duelSpots?.[player.id] ? duel?.bumpAt ?? null : null}
           />
         );
       })}
+      {duel?.bumpAt != null && duelSpots && DUEL_CLASH.hits.map((hit, index) => (
+        <ClashBurst key={hit} at={duelSpots[duel.ownerId]} other={duelSpots[duel.visitorId]} start={duel.bumpAt! + hit}
+          lifts={lifts.current} tile={duel.tile} power={index === 0 ? 1 : 1.5} />
+      ))}
 
       <CameraRig
         mode={props.cameraMode}
@@ -135,6 +158,7 @@ function TabletopWorld(props: TabletopSceneProps) {
         destination={props.destination}
         insets={props.insets}
         motion={motion.current}
+        shakes={shakes}
       />
       <TableRenderer onReady={props.onReady} />
     </>
@@ -641,13 +665,17 @@ function centreOf(index: number): Vector3 {
   return new Vector3(tile.x, 0, tile.z);
 }
 
-function TokenPiece({ player, slot, count, active, motion, lifts }: {
+function TokenPiece({ player, slot, count, active, motion, lifts, face = null, bumpAt = null }: {
   player: Player;
   slot: number;
   count: number;
   active: boolean;
   motion: Map<string, TokenMotion>;
   lifts: Float32Array;
+  /** In a Math Duel: the other duellist's spot, which this piece turns to face. */
+  face?: [number, number] | null;
+  /** In a Math Duel: when this piece lunges at the other one. */
+  bumpAt?: number | null;
 }) {
   const group = useRef<Group>(null);
   const body = useRef<Group>(null);
@@ -671,8 +699,8 @@ function TokenPiece({ player, slot, count, active, motion, lifts }: {
     const state = piece.current!;
     state.to.set(spotX, 0, spotZ);
     if (state.index !== player.position) {
-      // Ordinary moves hop one space; card moves and jail transfers arc straight across.
-      const walk = forwardSteps(state.index, player.position) === 1;
+      // Walks hop one space (backwards too, for "Undur!"); jail transfers arc straight across.
+      const walk = isOneSpace(state.index, player.position);
       state.from.copy(state.live);
       state.centreFrom.copy(state.centre);
       state.centreTo.copy(centreOf(player.position));
@@ -732,18 +760,39 @@ function TokenPiece({ player, slot, count, active, motion, lifts }: {
       squash = landingSquash(now - state.lastHop);
       if (squash !== 1) animating = true;
     }
-    // Turn only when the facing changes (at a corner), the short way round.
-    const targetYaw = nearestAngle(pieceFacing(state.index), state.yaw);
+    // A duel: wind up, charge, crash, get knocked back; then leap and slam harder.
+    let lunge = 0;
+    let lean = 0;
+    if (face && bumpAt !== null) {
+      const ms = now - bumpAt;
+      if (ms < DUEL_CLASH.fightMs) animating = true;
+      const fight = duelFightFrame(ms);
+      lunge = fight.lunge;
+      lean = fight.lean;
+      hop += fight.lift;
+      squash *= fight.squash;
+    }
+    // Turn only when the facing changes (at a corner), the short way round;
+    // in a duel, towards the other piece.
+    const facing = face
+      ? Math.atan2(-(face[1] - state.live.z), face[0] - state.live.x)
+      : pieceFacing(state.index);
+    const targetYaw = nearestAngle(facing, state.yaw);
     state.yaw = MathUtils.lerp(state.yaw, targetYaw, 1 - Math.exp(-delta * 14));
     if (Math.abs(state.yaw - targetYaw) > 1e-3) animating = true;
     else state.yaw = targetYaw;
     // Ride the lifted space, blending across a hop between spaces.
     const base = MathUtils.lerp(lifts[state.fromIndex] ?? 0, lifts[state.index] ?? 0, liftBlend);
 
-    if (group.current) group.current.position.set(state.live.x, SURFACE_Y + base, state.live.z);
+    const reach = lunge * DUEL_CLASH.reach;
+    const x = face ? state.live.x + (face[0] - state.live.x) * reach : state.live.x;
+    const z = face ? state.live.z + (face[1] - state.live.z) * reach : state.live.z;
+    if (group.current) group.current.position.set(x, SURFACE_Y + base, z);
     if (body.current) {
       body.current.position.y = hop;
       body.current.rotation.y = state.yaw;
+      // Pieces face along their +x: leaning forward tips the top that way.
+      body.current.rotation.z = -lean;
       body.current.scale.set(TOKEN_SCALE / Math.sqrt(squash), TOKEN_SCALE * squash, TOKEN_SCALE / Math.sqrt(squash));
     }
     if (ring.current) ring.current.scale.setScalar(active ? 1.08 : 1);
@@ -761,6 +810,94 @@ function TokenPiece({ player, slot, count, active, motion, lifts }: {
       </mesh>
       <group ref={body}>
         <TokenModel token={player.tokenType} />
+      </group>
+    </group>
+  );
+}
+
+/** Sparks thrown out by a hit: direction round the circle, how steeply up, how fast. */
+const CLASH_SPARKS = Array.from({ length: 18 }, (_, index) => ({
+  angle: (index / 18) * Math.PI * 2 + (index % 2) * 0.17,
+  rise: 0.5 + (index % 4) * 0.22,
+  speed: 1.5 + (index % 3) * 0.55,
+  colour: ['#ffbd19', '#fff4c2', '#ffffff', '#ff8a3d'][index % 4],
+  size: 0.045 + (index % 3) * 0.018,
+}));
+const CLASH_LIFE_MS = 700;
+
+/**
+ * The crash where two duelling pieces meet: a white flash, a gold shockwave
+ * across the board, and sparks that fly out and fall back. `power` makes the
+ * second, harder hit bigger.
+ */
+function ClashBurst({ at, other, start, lifts, tile, power = 1 }: {
+  at: [number, number];
+  other: [number, number];
+  start: number;
+  lifts: Float32Array;
+  tile: number;
+  power?: number;
+}) {
+  const group = useRef<Group>(null);
+  const flash = useRef<Mesh>(null);
+  const ring = useRef<Mesh>(null);
+  const sparks = useRef<Group>(null);
+  const invalidate = useThree((state) => state.invalidate);
+  const centre = useMemo(() => [(at[0] + other[0]) / 2, (at[1] + other[1]) / 2] as const, [at, other]);
+  useFrame(() => {
+    const ms = performance.now() - start;
+    const t = ms / CLASH_LIFE_MS;
+    const shown = t >= 0 && t < 1;
+    const floor = SURFACE_Y + (lifts[tile] ?? 0);
+    if (group.current) {
+      group.current.visible = shown;
+      group.current.position.set(centre[0], floor, centre[1]);
+    }
+    if (shown) {
+      // A white-hot flash in the first fifth of a second.
+      const f = Math.min(1, ms / 200);
+      if (flash.current) {
+        flash.current.visible = f < 1;
+        flash.current.scale.setScalar((0.35 + Math.sin(f * Math.PI / 2) * 0.9) * power);
+        (flash.current.material as MeshBasicMaterial).opacity = 1 - f;
+      }
+      // The shockwave runs out across the board.
+      const r = Math.min(1, ms / 450);
+      if (ring.current) {
+        ring.current.scale.setScalar((0.3 + Math.sin(r * Math.PI / 2) * 2) * power);
+        (ring.current.material as MeshBasicMaterial).opacity = (1 - r) * 0.9;
+      }
+      // Sparks fly out, arc over and fall.
+      const s = ms / 1000;
+      sparks.current?.children.forEach((child, index) => {
+        const spark = CLASH_SPARKS[index];
+        const speed = spark.speed * power;
+        const out = speed * s;
+        const y = 0.32 + speed * spark.rise * 1.6 * s - 4.5 * s * s;
+        child.position.set(Math.cos(spark.angle) * out, Math.max(0.02, y), Math.sin(spark.angle) * out);
+        child.rotation.set(s * 9 + index, s * 7, 0);
+        ((child as Mesh).material as MeshBasicMaterial).opacity = Math.max(0, 1 - t * t);
+      });
+    }
+    if (t < 1) invalidate();
+  });
+  return (
+    <group ref={group} visible={false}>
+      <mesh ref={flash} position={[0, 0.32, 0]}>
+        <sphereGeometry args={[0.3, 20, 14]} />
+        <meshBasicMaterial color="#fffbe6" transparent depthWrite={false} blending={AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <mesh ref={ring} rotation-x={-Math.PI / 2} position={[0, 0.02, 0]}>
+        <ringGeometry args={[0.34, 0.46, 48]} />
+        <meshBasicMaterial color="#ffd54a" transparent depthWrite={false} blending={AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <group ref={sparks}>
+        {CLASH_SPARKS.map((spark, index) => (
+          <mesh key={index}>
+            <boxGeometry args={[spark.size, spark.size, spark.size * 2.2]} />
+            <meshBasicMaterial color={spark.colour} transparent depthWrite={false} blending={AdditiveBlending} toneMapped={false} />
+          </mesh>
+        ))}
       </group>
     </group>
   );

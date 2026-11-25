@@ -79,7 +79,7 @@ export function GameActionDock({
       <div className="game-action-dock game-action-dock--decision" id="game-actions" aria-label="Property actions">
         {!pending.bankOfferAttempted && (
           <button className="action-btn action-btn--primary" onClick={onSmartBuy}>
-            <Zap size={17} aria-hidden="true" /> Answer for Bank Offer
+            <Zap size={17} aria-hidden="true" /> Answer for 20% Off
           </button>
         )}
         <button

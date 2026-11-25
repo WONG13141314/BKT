@@ -123,7 +123,8 @@ export type ChallengeContext =
   | 'MATH_DUEL'
   | 'SMART_BUY'
   | 'CHALLENGE_CARD'
-  | 'JAIL_ESCAPE';
+  | 'JAIL_ESCAPE'
+  | 'WARMUP';
 
 // ---- Question Data Models ----
 //
@@ -134,7 +135,13 @@ export type ChallengeContext =
 /** One cell in a vertical layout: '' = blank, '?' = the value to supply, else a digit. */
 export type DigitCell = string;
 
-export type ColumnPlace = 'hundreds' | 'tens' | 'ones';
+export type ColumnPlace =
+  | 'hundred_thousands'
+  | 'ten_thousands'
+  | 'thousands'
+  | 'hundreds'
+  | 'tens'
+  | 'ones';
 
 export interface ColumnQuestion {
   type: 'column';
@@ -290,6 +297,8 @@ export interface GameState {
   diceRollId: number;
   /** Always 2 now. 1 appears only in snapshots saved under the removed one-die roll rule. */
   diceCount: 1 | 2;
+  /** MOVING is showing a Challenge Card's move ("Lompat!", "Undur!"), not a roll. */
+  cardMove?: boolean;
   currentChallenge: MathChallenge | null;
   pendingTileEvent: TileEvent | null;
   challengeCardDeck: number[];

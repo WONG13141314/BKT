@@ -16,7 +16,7 @@ const CONTEXT_LABELS: Record<string, string> = {
   SMART_BUY: 'bank offer',
   CHALLENGE_CARD: 'Challenge Card',
   JAIL_ESCAPE: 'jail escape',
-  MATH_DUEL: 'Rent Defence',
+  MATH_DUEL: 'Math Duel',
 };
 
 type Draft = Omit<ActivityEntry, 'id'>;

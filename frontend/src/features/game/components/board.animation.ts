@@ -2,6 +2,8 @@
 export const DICE_ROLL_LIMIT_MS = 4500;
 // A readable hop per space; a full 12-space walk still ends well inside the server fallback.
 export const TOKEN_STEP_MS = 340;
+/** A Challenge Card can send a token back this far; it walks back rather than jumping. */
+export const MAX_BACKWARD_WALK = 3;
 export const TOKEN_HOP_SECONDS = .26;
 // Pause on "Ke Penjara" before the token jumps to Penjara (well under the bot's 800 ms END_TURN delay).
 export const JAIL_TRANSFER_HOLD_MS = 450;
@@ -22,6 +24,64 @@ export const LANDING_SQUASH_MS = 160;
 // How far, in board units, the landed or chosen space rises.
 export const SPACE_LIFT = .16;
 export const STEP_FLASH_SECONDS = .52;
+// A Math Duel is a little fight. The owner's piece jumps across to the landed
+// space; the two pieces wind up, charge and crash together, are knocked back,
+// then leap and slam together harder; then the duel card is dealt. It plays
+// before this screen reports the move finished, and the server starts the
+// duel's clock only after that, so it never takes time from the answer. The
+// move, dice and fight together stay well inside the server's 12-second fallback.
+export const DUEL_CLASH = {
+  /** From arriving to the first wind-up: the owner's piece jumps across. */
+  bumpAfterMs: 650,
+  /** The fight itself, from the first wind-up until both stand still. */
+  fightMs: 1500,
+  /** When the pieces crash together, from the wind-up; the second hit is harder. */
+  hits: [330, 860],
+  /** Arrival to reporting the move finished: the fight, and a breath after it. */
+  totalMs: 2550,
+  /** How much of the gap a full charge covers (0.5 would meet exactly in the middle). */
+  reach: 0.42,
+} as const;
+
+// [ms, lunge (-1 back ... 1 at the other piece), lift, squash]
+const FIGHT_KEYS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [0, 0, 0, 1],
+  [200, -0.3, 0, 0.8], // wind up: lean back, crouch
+  [330, 1, 0.1, 1.12], // charge: the first hit
+  [430, -0.25, 0.3, 1], // knocked back, off its feet
+  [560, -0.5, 0, 0.84], // lands, and crouches again
+  [700, -0.55, 0.05, 0.78],
+  [790, 0.55, 0.62, 1.15], // leaps at the other piece...
+  [860, 1.05, 0.22, 1.18], // ...and slams into it: the second hit
+  [990, -0.4, 0.45, 1],
+  [1130, -0.6, 0, 0.82], // knocked right back
+  [1300, -0.15, 0.06, 1.04],
+  [1500, 0, 0, 1], // stands its ground, facing the other piece
+];
+
+/** The fight as keyframes (offset 0–1), for the flat board's animations. */
+export function duelFightKeyframes(): Array<{ offset: number; lunge: number; lift: number; squash: number; lean: number }> {
+  return FIGHT_KEYS.map(([ms, lunge, lift, squash]) => ({
+    offset: ms / DUEL_CLASH.fightMs, lunge, lift, squash, lean: lunge >= 0 ? lunge * 0.22 : lunge * 0.55,
+  }));
+}
+
+/**
+ * Where a duelling piece is in the fight, `ms` after its wind-up began. Both
+ * boards draw the same fight from this, so the hits land at the same moment.
+ */
+export function duelFightFrame(ms: number): { lunge: number; lift: number; squash: number; lean: number } {
+  if (!(ms > 0) || ms >= DUEL_CLASH.fightMs) return { lunge: 0, lift: 0, squash: 1, lean: 0 };
+  let i = 1;
+  while (i < FIGHT_KEYS.length - 1 && FIGHT_KEYS[i][0] < ms) i++;
+  const [t0, l0, h0, s0] = FIGHT_KEYS[i - 1];
+  const [t1, l1, h1, s1] = FIGHT_KEYS[i];
+  const k = smoothstep((ms - t0) / (t1 - t0));
+  const lunge = l0 + (l1 - l0) * k;
+  // Leaning into a charge, thrown back by a hit.
+  return { lunge, lift: h0 + (h1 - h0) * k, squash: s0 + (s1 - s0) * k, lean: lunge >= 0 ? lunge * 0.22 : lunge * 0.55 };
+}
+
 // A Challenge Card comes off the deck, turns over, then comes up to the viewer.
 export const CARD_DRAW_SECONDS = { lift: .35, flip: .5, present: .6 } as const;
 /** How much of the screen the presented card fills, and how far above centre it sits. */

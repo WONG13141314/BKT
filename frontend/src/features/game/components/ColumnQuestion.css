@@ -1,4 +1,7 @@
 .column-question {
+  /* One digit column. The whole-answer box is sized from it. */
+  --cell: 40px;
+  --cell-gap: 0.35rem;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -26,7 +29,7 @@
 .column-row {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: var(--cell-gap);
 }
 
 .operation-space {
@@ -47,7 +50,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
+  width: var(--cell);
   height: 46px;
   font-size: 2rem;
   font-weight: 900;
@@ -55,8 +58,11 @@
   font-family: 'Courier New', Courier, monospace;
 }
 
+/* A whole hidden number: as wide as the digit columns above it, so a
+   five-digit answer fits when it is revealed. */
 .operand-box {
-  width: 86px;
+  width: calc(var(--columns, 2) * var(--cell) + (var(--columns, 2) - 1) * var(--cell-gap));
+  min-width: 86px;
   height: 46px;
 }
 
@@ -76,60 +82,16 @@
   border-radius: 2px;
 }
 
-/* ---- Four answer options ---- */
-
-.column-options {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 0.6rem;
-  width: 100%;
-  max-width: 280px;
-}
-
-.column-option {
-  padding: 0.65rem 0.5rem;
-  font-size: 1.35rem;
-  font-weight: 900;
-  border: 3px solid #000;
-  border-radius: 6px;
-  background: #fff;
-  color: #000;
-  cursor: pointer;
-  transition: all 0.1s ease;
-  font-family: 'Courier New', Courier, monospace;
-  box-shadow: 3px 3px 0px rgba(0,0,0,0.3);
-  text-align: center;
-}
-
-.column-option:hover:not(.disabled) {
-  background: #f8f9fa;
-  transform: translate(-1px, -1px);
-}
-
-.column-option.selected {
-  background: #ffb703;
-}
-
-.column-option.disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 @media (max-width: 480px) {
-  .column-question { padding: 0.5rem 0.25rem; gap: 0.6rem; }
+  .column-question { --cell: 34px; padding: 0.5rem 0.25rem; gap: 0.6rem; }
   .column-stack { padding: 0.75rem 1rem; min-width: 0; }
   .digit-cell {
-    width: 34px;
     height: 40px;
     font-size: 1.6rem;
   }
   .operand-box {
-    width: 75px;
+    min-width: 75px;
     height: 40px;
     font-size: 1.6rem;
-  }
-  .column-option {
-    font-size: 1.15rem;
-    padding: 0.5rem;
   }
 }

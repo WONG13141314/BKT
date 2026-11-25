@@ -13,6 +13,7 @@ import {
   DuelResolution,
 } from '../types/game.types';
 import { toDeviceClock } from '../utils/serverClock';
+import type { FeedbackForm } from '../../study/study.service';
 
 /**
  * A second identical command this soon after the first is a double-click. The
@@ -20,6 +21,16 @@ import { toDeviceClock } from '../utils/serverClock';
  * such as "Cannot buy right now".
  */
 const DUPLICATE_COMMAND_WINDOW_MS = 500;
+
+/**
+ * An answer sent into a link that has died without closing never arrives, and
+ * the question then times out as if the learner had not answered. Sending an
+ * answer therefore also checks the link, so a dead one is replaced in seconds
+ * and the restored question can be answered again.
+ */
+const ANSWER_EVENTS = new Set([
+  'game:smart-buy-answer', 'game:card-answer', 'game:jail-answer', 'game:duel-answer',
+]);
 
 export interface GameSocketEvents {
   onStateUpdate: (state: GameState) => void;
@@ -30,7 +41,7 @@ export interface GameSocketEvents {
   onDuel: (data: { duel: PublicDuelState; myChallenge: MathChallenge | null }) => void;
   onDuelResult: (data: { duel: PublicDuelState; resolution: DuelResolution }) => void;
   onDuelDismissed: (data: { duelId: string }) => void;
-  onGameFinished: (data: { scores: FinalScore[]; masteryReport: MasteryReport | null }) => void;
+  onGameFinished: (data: { scores: FinalScore[]; masteryReport: MasteryReport | null; feedback?: FeedbackForm }) => void;
   onBotAction: (data: BotActionEvent) => void;
   onSeatMismatch: (data: { seats: { playerId: string; name: string }[] }) => void;
   onError: (data: { message: string; code?: string }) => void;
@@ -64,7 +75,7 @@ export function useGameSocket(gameId: string | null, events: GameSocketEvents) {
       eventsRef.current.onDuel({ ...data, myChallenge: data.myChallenge && toDeviceClock(data.myChallenge) });
     const handleDuelResult = (data: { duel: PublicDuelState; resolution: DuelResolution }) => eventsRef.current.onDuelResult(data);
     const handleDuelDismissed = (data: { duelId: string }) => eventsRef.current.onDuelDismissed(data);
-    const handleFinished = (data: { scores: FinalScore[]; masteryReport: MasteryReport | null }) => eventsRef.current.onGameFinished(data);
+    const handleFinished = (data: { scores: FinalScore[]; masteryReport: MasteryReport | null; feedback?: FeedbackForm }) => eventsRef.current.onGameFinished(data);
     const handleBotAction = (data: BotActionEvent) => eventsRef.current.onBotAction(data);
     const handleSeatMismatch = (data: { seats: { playerId: string; name: string }[] }) => eventsRef.current.onSeatMismatch(data);
     const handleError = (data: { message: string; code?: string }) => eventsRef.current.onError(data);
@@ -121,6 +132,7 @@ export function useGameSocket(gameId: string | null, events: GameSocketEvents) {
     if (last?.key === key && now - last.at < DUPLICATE_COMMAND_WINDOW_MS) return true;
     lastCommandRef.current = { key, at: now };
     socket.emit(event, payload);
+    if (ANSWER_EVENTS.has(event)) socket.checkConnection?.();
     return true;
   }, [socket, gameId]);
 

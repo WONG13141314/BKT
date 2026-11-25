@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
   Dices,
   DoorOpen,
   Hash,
+  IdCard,
   Loader2,
   LogIn,
   ShieldCheck,
@@ -13,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useSocket } from '../../../shared/contexts/SocketContext';
+import { preloadBoardScenes } from '../../game/components/board.preload';
 import { AVATARS, Avatar, avatarLabel, avatarPiece } from '../avatars';
 import { TokenIcon } from '../../game/components/TokenIcon';
 import { usePlayer } from '../PlayerContext';
@@ -52,11 +54,9 @@ export function LoginPage() {
   // Everyone on this page is about to host or join, new players included:
   // fetch the 3D board while the page is idle, so the game opens without waiting.
   useEffect(() => {
-    const preload = () => {
-      void import('../../game/components/board.preload')
-        .then((module) => module.preloadBoardScenes())
-        .catch(() => undefined);
-    };
+    // The lobby already ships this small module with the app; only the board
+    // it fetches is downloaded here.
+    const preload = () => preloadBoardScenes();
     if (typeof window.requestIdleCallback === 'function') {
       const handle = window.requestIdleCallback(preload, { timeout: 2000 });
       return () => window.cancelIdleCallback(handle);
@@ -139,6 +139,9 @@ export function LoginPage() {
   };
 
   // ---- Render ----
+
+  // A study profile has its own pages; the normal lobby is not for it.
+  if (!isRestoring && player?.participantCode) return <Navigate to="/study" replace />;
 
   if (isRestoring) {
     return (
@@ -225,6 +228,10 @@ export function LoginPage() {
                 I have a username
               </button>
             )}
+            <button type="button" className="btn-back" onClick={() => navigate('/study')}>
+              <IdCard size={14} />
+              I have a study card
+            </button>
           </form>
         )}
 
@@ -291,6 +298,12 @@ export function LoginPage() {
                 <button className="btn-back" onClick={() => { clearMessages(); setStep('claim'); }}>
                   <ShieldCheck size={14} />
                   Save my progress
+                </button>
+              )}
+              {player.role === 'ADMIN' && (
+                <button className="btn-back" onClick={() => navigate('/researcher')}>
+                  <IdCard size={14} />
+                  Study session page
                 </button>
               )}
             </div>

@@ -62,6 +62,12 @@ function forgetProfile(playerId: string) {
 }
 
 function persist(result: AuthResult): PublicPlayer {
+  if (result.player.participantCode) {
+    // A study card is for this tab only. It is not kept on a shared device,
+    // so the next pupil never sees it under "Played here before?".
+    sessionStorage.setItem(SESSION_TOKEN_KEY, result.token);
+    return result.player;
+  }
   setToken(result.token);
   rememberProfile(result.player, result.token);
   return result.player;
@@ -131,6 +137,15 @@ export const authService = {
     return persist(result);
   },
 
+  /** Study: enter with the code and the four letters on the printed card. */
+  participantSignIn: async (code: string, key: string): Promise<PublicPlayer> => {
+    const result: AuthResult = await apiFetch('/auth/participant', {
+      method: 'POST',
+      body: JSON.stringify({ code, key }),
+    });
+    return persist(result);
+  },
+
   updateProfile: async (data: { displayName?: string; avatar?: Avatar }): Promise<PublicPlayer> => {
     const { player } = await apiFetch('/auth/me', {
       method: 'PATCH',
@@ -142,7 +157,10 @@ export const authService = {
 
   /** Sign out of the active profile but keep it listed on this device. */
   signOut: () => {
+    const token = sessionStorage.getItem(SESSION_TOKEN_KEY);
     sessionStorage.removeItem(SESSION_TOKEN_KEY);
-    localStorage.removeItem(TOKEN_KEY);
+    // A study card was never the device's remembered profile, so leaving it
+    // must not sign out whoever that is.
+    if (!token || localStorage.getItem(TOKEN_KEY) === token) localStorage.removeItem(TOKEN_KEY);
   },
 };

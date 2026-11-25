@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { ChallengeHint, ColumnQuestion as ColumnQuestionData, DigitCell, HintHighlight } from '../types/game.types';
 import { ChallengeTimer } from './ChallengeTimer';
 import { QuestionHelp, isHintHighlighted } from './QuestionHelp';
 import { useChallengeDeadline } from '../hooks/useChallengeDeadline';
+import { QuestionWindow } from './QuestionWindow';
+import { AnswerNotes } from './AnswerNotes';
 import './ColumnQuestion.css';
+import './QuestionCard.css';
 
 interface Props {
   question: ColumnQuestionData;
@@ -18,6 +21,8 @@ interface Props {
   hintsRemaining?: number;
   /** Once graded, the server tells us what belonged in the '?' box. */
   revealedAnswer?: string | null;
+  /** Once graded: the verdict, shown in place of the hint and the choices. */
+  result?: ReactNode;
 }
 
 /**
@@ -36,6 +41,7 @@ export function ColumnQuestion({
   onRequestHint,
   hintsRemaining,
   revealedAnswer,
+  result,
 }: Props) {
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [answered, setAnswered] = useState(false);
@@ -48,14 +54,18 @@ export function ColumnQuestion({
     setAnswered(true);
   };
 
-  const renderCells = (cells: DigitCell[], rowLabel: HintHighlight['row']) =>
-    cells.map((cell, i) => {
+  const renderCells = (cells: DigitCell[], rowLabel: HintHighlight['row']) => {
+    // A whole answer has one box for each digit; once graded, each box takes its digit.
+    const boxes = cells.filter((cell) => cell === '?').length;
+    const digits = revealedAnswer && boxes > 1 ? revealedAnswer.padStart(boxes, ' ').slice(-boxes) : null;
+    let box = 0;
+    return cells.map((cell, i) => {
       const isTarget = cell === '?';
-      const content = isTarget && revealedAnswer ? revealedAnswer : cell;
+      const content = !isTarget ? cell : digits ? digits[box++] : revealedAnswer ?? cell;
       return (
         <span
           key={`${rowLabel}-${i}`}
-          className={`digit-cell ${cell !== '' && isHintHighlighted(hint, rowLabel, i) ? 'question-hint-highlight' : ''} ${isTarget ? 'digit-target' : ''} ${
+          className={`digit-cell ${cell !== '' && isHintHighlighted(hint, rowLabel, i) ? 'question-hint-highlight' : ''} ${isTarget ? 'digit-target' : ''} ${isTarget && revealedAnswer ? 'digit-revealed' : ''} ${
             isTarget && cells.length === 1 ? 'operand-box' : ''
           }`}
         >
@@ -63,12 +73,14 @@ export function ColumnQuestion({
         </span>
       );
     });
+  };
 
   return (
-    <div className="column-question">
-      {timeLimit > 0 && <ChallengeTimer expiresAt={expiresAt} totalSeconds={timeLimit} paused={answered} />}
+    <div className={`column-question question-card${result ? ' question-card--graded' : ''}`}>
+      {timeLimit > 0 && !result && <ChallengeTimer expiresAt={expiresAt} totalSeconds={timeLimit} paused={answered} />}
 
-      <div className="column-stack">
+      <QuestionWindow>
+      <div className="column-stack" style={{ '--columns': question.columns.length } as CSSProperties}>
         <div className="column-row column-top">
           <span className="operation-space" />
           {renderCells(question.topCells, 'top')}
@@ -86,24 +98,16 @@ export function ColumnQuestion({
           {renderCells(question.answerCells, 'answer')}
         </div>
       </div>
+      </QuestionWindow>
 
-      <QuestionHelp hint={hint} onRequestHint={onRequestHint} hintsRemaining={hintsRemaining}
-        disabled={!!disabled || answered || expired} expiresAt={expiresAt} timeLimit={timeLimit} />
-
-      <div className="column-options">
-        {options.map((opt, idx) => (
-          <button
-            key={idx}
-            className={`column-option ${selectedOption === idx ? 'selected' : ''} ${
-              answered || expired ? 'disabled' : ''
-            }`}
-            onClick={() => handleSelect(idx)}
-            disabled={disabled || answered || expired}
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
+      {result ?? (
+        <>
+          <QuestionHelp hint={hint} onRequestHint={onRequestHint} hintsRemaining={hintsRemaining}
+            disabled={!!disabled || answered || expired} expiresAt={expiresAt} timeLimit={timeLimit} />
+          <AnswerNotes options={options} kind="column" selected={selectedOption} revealed={revealedAnswer}
+            locked={!!disabled || answered || expired} onSelect={handleSelect} />
+        </>
+      )}
     </div>
   );
 }

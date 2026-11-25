@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameState, Player } from '../types/game.types';
 import { Board } from './Board';
-import { BOARD_REVEAL_LIMIT_MS, DICE_ROLL_LIMIT_MS, JAIL_TRANSFER_HOLD_MS, TOKEN_STEP_MS } from './board.animation';
+import { BOARD_REVEAL_LIMIT_MS, DICE_ROLL_LIMIT_MS, DUEL_CLASH, JAIL_TRANSFER_HOLD_MS, TOKEN_STEP_MS } from './board.animation';
 
 const dice = vi.hoisted(() => ({ onRollingChange: undefined as ((rolling: boolean) => void) | undefined, fail: false }));
 const rendering = vi.hoisted(() => ({ support: 'hardware' as 'hardware' | 'software' | 'none', tokensDrawn: true }));
@@ -99,6 +99,61 @@ describe('board playback ordering', () => {
 
     update({ ...makeState(2, 1, 'MOVING'), players: [{ ...makeState(2).players[0], money: 700 }] });
     act(() => vi.advanceTimersByTime(1000));
+    expect(callbacks.onMovementComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the two pieces clash before reporting a move that lands in a Math Duel', async () => {
+    const { update, callbacks } = await mountBoard();
+    // Bot 1 owns space 2; bot 0 walks onto it.
+    const table = (position: number, rollId: number, turnPhase: GameState['turnPhase']) => ({
+      ...makeTableState([{ position }, { position: 7 }], 0, rollId, turnPhase),
+      properties: [{ tileIndex: 2, ownerId: 'bot-1', isLeveledUp: false }],
+    }) as GameState;
+    update(table(0, 0, 'ROLL_PHASE'));
+    act(() => vi.advanceTimersByTime(0));
+    update(table(2, 1, 'MOVING'));
+    act(() => { dice.onRollingChange?.(false); });
+    act(() => vi.advanceTimersByTime(0));
+    act(() => vi.advanceTimersByTime(TOKEN_STEP_MS * 2));
+
+    // Arrived: the owner's piece jumps across to face the visitor, and the
+    // server hears the move is over only once the clash has played, so the
+    // duel's answer clock never starts during it.
+    expect(screen.getByTestId('token-bot-1')).toHaveTextContent('2');
+    expect(callbacks.onMovementComplete).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(DUEL_CLASH.totalMs - 1));
+    expect(callbacks.onMovementComplete).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(callbacks.onMovementComplete).toHaveBeenCalledTimes(1);
+
+    // Once the turn has moved on, the owner's piece goes home.
+    update(table(2, 1, 'END_TURN'));
+    expect(screen.getByTestId('token-bot-1')).toHaveTextContent('7');
+  });
+
+  it('walks an "Undur!" move back space by space, then clashes before the duel', async () => {
+    const { update, callbacks } = await mountBoard();
+    // Bot 0 rolled onto the card space 4 and drew "Undur!": back to bot 1's space 2.
+    const table = (position: number, turnPhase: GameState['turnPhase'], cardMove = false) => ({
+      ...makeTableState([{ position }, { position: 7 }], 0, 1, turnPhase),
+      properties: [{ tileIndex: 2, ownerId: 'bot-1', isLeveledUp: false }],
+      cardMove,
+    }) as GameState;
+    update(table(4, 'CARD_DRAW'));
+    act(() => { dice.onRollingChange?.(false); });
+    act(() => vi.advanceTimersByTime(TOKEN_STEP_MS * 6));
+    callbacks.onMovementStep.mockClear();
+    callbacks.onMovementComplete.mockClear();
+
+    update(table(2, 'MOVING', true));
+    act(() => vi.advanceTimersByTime(0));
+    expect(callbacks.onMovementStep).toHaveBeenLastCalledWith(3, 'bot-0');
+    act(() => vi.advanceTimersByTime(TOKEN_STEP_MS));
+    expect(callbacks.onMovementStep).toHaveBeenLastCalledWith(2, 'bot-0');
+    act(() => vi.advanceTimersByTime(TOKEN_STEP_MS));
+    expect(screen.getByTestId('token-bot-1')).toHaveTextContent('2');
+    expect(callbacks.onMovementComplete).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(DUEL_CLASH.totalMs));
     expect(callbacks.onMovementComplete).toHaveBeenCalledTimes(1);
   });
 

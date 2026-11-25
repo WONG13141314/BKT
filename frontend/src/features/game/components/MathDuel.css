@@ -1,4 +1,8 @@
-/* Math Duel — the game's yellow card panel over a dimmed table */
+/*
+ * Math Duel: the same upright card as every question, wearing the colour
+ * band of the property being fought over, the two pieces facing each other,
+ * then the question; afterwards, who won and the rent moving to the owner.
+ */
 
 .duel-overlay {
   position: fixed;
@@ -7,221 +11,480 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 1rem;
   background: rgba(0, 0, 0, 0.7);
-  animation: duelFadeIn 0.3s ease;
-}
-
-@keyframes duelFadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes duelSlideUp {
-  from { opacity: 0; transform: translateY(40px) scale(0.95); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes duelIconIn {
-  0% { transform: scale(0); }
-  50% { transform: scale(1.3); }
-  100% { transform: scale(1); }
-}
-
-.duel-title {
-  margin: 0;
-  font-size: 1.5rem;
-  font-weight: 800;
-  color: #000;
-  font-family: 'Impact', 'Arial Narrow', sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  animation: duel-fade 0.35s ease-out both;
 }
 
 .duel-card-modal {
-  background: #ffb703;
-  border: 4px solid #000;
-  border-radius: 4px;
-  width: 90%;
-  max-width: 420px;
-  box-shadow: 8px 8px 0px rgba(0, 0, 0, 0.4);
-  animation: duelSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
   display: flex;
   flex-direction: column;
+  gap: 9px;
+  width: min(100%, 400px);
   max-height: calc(100dvh - 2rem);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  padding: 14px;
+  overflow: hidden;
+  color: var(--ink);
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  box-shadow: 6px 7px 0 rgba(0, 0, 0, 0.4);
+  /* Grows up out of the board where the pieces fought, with no bounce. */
+  animation: duel-deal 0.45s cubic-bezier(0.2, 0.85, 0.25, 1) both;
 }
+
+/* The thin printed frame just inside the edge, as on a property card. */
+.duel-card-modal::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+/* ---- The property's colour band ---- */
 
 .duel-header {
-  padding: 1rem 1.5rem;
-  display: flex;
+  flex: none;
+  padding: 0.45rem 0.6rem 0.55rem;
+  text-align: center;
+  color: var(--band-ink);
+  background: var(--band);
+  border: 2px solid var(--ink);
+}
+
+.duel-kicker {
+  display: block;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.duel-title {
+  margin: 0.1rem 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.4rem, 6vw, 1.75rem);
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.duel-subtitle {
+  flex: none;
+  margin: -2px 0 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+}
+
+/* ---- The two pieces, facing each other ---- */
+
+.duel-faceoff {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 0.75rem;
-  border-bottom: 3px solid #000;
-  background: #ffb703;
-  flex-shrink: 0;
+  padding: 0.45rem 0;
+  border-top: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
 }
 
-.duel-header-icon {
-  color: #000;
-  animation: duelIconIn 0.6s ease 0.3s both;
-}
-
-.duel-body {
-  padding: 1.5rem;
+.duel-fighter {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  background: #fff;
-  flex: 1;
-  min-width: 0;
-}
-
-.duel-banner {
-  display: flex;
-  justify-content: center;
   align-items: center;
   gap: 0.5rem;
-  font-family: 'Impact', 'Arial Narrow Bold', sans-serif;
-  font-size: 1.1rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  background: #000;
-  color: #fff;
-  padding: 0.6rem 0.5rem;
-  border-radius: 4px;
-  width: 100%;
-  margin-bottom: 0.5rem;
-  text-align: center;
+  min-width: 0;
+  animation: duel-enter-left 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) 0.1s both;
 }
 
-.duel-me {
-  color: #ffb703;
+.duel-fighter--owner {
+  flex-direction: row-reverse;
+  text-align: right;
+  animation-name: duel-enter-right;
 }
+
+.duel-fighter__portrait {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  background: #fff;
+  border: 3px solid var(--visitor);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.duel-fighter--owner .duel-fighter__portrait { border-color: var(--owner); }
+
+.duel-fighter__piece {
+  width: 86%;
+  height: 86%;
+  object-fit: contain;
+}
+
+/* The two pieces face each other. */
+.duel-fighter--owner .duel-fighter__piece { transform: scaleX(-1); }
+
+.duel-fighter__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.1;
+}
+
+.duel-fighter__text small {
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #555;
+}
+
+.duel-fighter__text strong {
+  overflow: hidden;
+  font-size: 1.05rem;
+  font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duel-fighter__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-top: 0.1rem;
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #555;
+}
+
+.duel-fighter--owner .duel-fighter__status { justify-content: flex-end; }
+.duel-fighter--answered .duel-fighter__status,
+.duel-fighter--right .duel-fighter__status { color: #0f6e3c; }
+.duel-fighter--wrong .duel-fighter__status { color: #b3202e; }
+
+.duel-fighter__dots { display: inline-flex; gap: 2px; }
+
+.duel-fighter__dots i {
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+  border-radius: 50%;
+  animation: duel-dot 1s ease-in-out infinite;
+}
+
+.duel-fighter__dots i:nth-child(2) { animation-delay: 0.15s; }
+.duel-fighter__dots i:nth-child(3) { animation-delay: 0.3s; }
+
+.duel-fighter__mark {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  animation: duel-pop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1) 0.2s both;
+}
+
+.duel-fighter--owner .duel-fighter__mark { right: auto; left: -5px; }
+.duel-fighter__mark--right { background: #12924f; }
+.duel-fighter__mark--wrong { background: #d42c3b; }
+
+.duel-fighter__crown {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  margin-left: -12px;
+  color: #ffbd19;
+  fill: #ffbd19;
+  stroke: var(--ink);
+  animation: duel-crown 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) 0.4s both;
+}
+
+.duel-fighter--winner .duel-fighter__portrait { animation: duel-victory 0.7s ease 0.3s both; }
+.duel-fighter--loser .duel-fighter__portrait { filter: grayscale(0.8); opacity: 0.75; }
 
 .duel-vs {
-  color: #e63946;
-  font-size: 1.2rem;
-  margin: 0 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin: 0 0.35rem;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 900;
+  color: #fff;
+  background: var(--ink);
+  border-radius: 50%;
+  animation: duel-vs 0.45s cubic-bezier(0.3, 1.7, 0.5, 1) 0.45s both;
 }
 
-.duel-meta {
-  font-family: 'Courier New', monospace;
-  font-weight: 700;
-  font-size: 0.85rem;
-  color: #40534a;
-  margin-bottom: 1.25rem;
-  text-align: center;
-}
+/* ---- Content ---- */
 
 .duel-content {
-  width: 100%;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 9px;
   min-width: 0;
+  min-height: 0;
+  margin: -3px -6px -7px -3px;
+  padding: 3px 6px 7px 3px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container: question / inline-size;
 }
 
 .duel-waiting {
+  display: grid;
+  place-items: center;
+  min-height: 110px;
+  padding: 1rem;
   text-align: center;
-  font-family: 'Courier New', monospace;
-  font-size: 1.1rem;
-  font-weight: 800;
-  padding: 2rem 0.5rem;
-  color: #000;
+  border: 2px dashed rgba(0, 0, 0, 0.35);
+  border-radius: 4px;
 }
+
+.duel-waiting p { margin: 0; font-size: 1.05rem; font-weight: 800; line-height: 1.4; }
+
+/* ---- Result ---- */
 
 .duel-result {
-  text-align: center;
-  padding: 1rem 0;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  align-items: stretch;
+  gap: 0.6rem;
 }
 
-@media (max-height: 480px) {
-  .duel-card-modal {
-    width: min(94vw, 520px);
-    max-height: 94dvh;
-  }
-
-  .duel-header,
-  .duel-body {
-    padding: 0.5rem;
-  }
-
-  .duel-body {
-    gap: 0.4rem;
-  }
-
-  .duel-meta {
-    margin-bottom: 0;
-  }
+/* Printed like a stamp in black ink. */
+.duel-result__title {
+  align-self: center;
+  padding: 0.1rem 0.9rem 0.15rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 7vw, 2.2rem);
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border: 3px solid var(--ink);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3.5px var(--ink);
+  transform: rotate(-3deg);
+  animation: duel-banner 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
 }
 
-.duel-result__stamp {
-  display: inline-block;
-  font-family: 'Impact', 'Arial Narrow Bold', sans-serif;
-  font-size: 1.8rem;
-  letter-spacing: 0.1em;
-  padding: 0.5rem 1.2rem;
-  border: 4px solid currentColor;
-  transform: rotate(-6deg);
-  animation: duelStamp 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-  margin-bottom: 1rem;
+.duel-result__money {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.65rem;
+  text-align: center;
+  border-top: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
 }
 
-@keyframes duelStamp {
-  from { opacity: 0; transform: rotate(-6deg) scale(1.6); }
-  to { opacity: 1; transform: rotate(-6deg) scale(1); }
+/* The rent: coins fly along this arc from the visitor's piece to the owner's. */
+.duel-result__flow {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.3rem;
+  width: min(100%, 290px);
 }
 
-.duel-result__stamp--CHALLENGER_WINS { color: #2a9d8f; }
-.duel-result__stamp--OWNER_WINS { color: #e63946; }
-.duel-result__stamp--DRAW_BOTH { color: #1b4332; }
-.duel-result__stamp--DRAW_NEITHER { color: #6b705c; }
+.duel-result__party {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 52px;
+}
 
-.duel-result__headline {
-  font-family: 'Courier New', monospace;
-  font-size: 1.1rem;
+.duel-result__party small {
+  max-width: 72px;
+  overflow: hidden;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duel-result__track {
+  position: relative;
+  flex: 1;
+  height: 44px;
+  margin-bottom: 26px;
+}
+
+.duel-result__track svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.duel-result__track path {
+  fill: none;
+  stroke: rgba(0, 0, 0, 0.35);
+  stroke-width: 2;
+  stroke-dasharray: 3 5;
+  vector-effect: non-scaling-stroke;
+}
+
+.duel-result__amount {
+  position: absolute;
+  left: 50%;
+  top: 60%;
+  transform: translateX(-50%);
+  font: 900 0.8rem/1 var(--font-display);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+
+.duel-result__bank {
+  display: inline-grid;
+  place-items: center;
+}
+
+.duel-result__flow--blocked {
+  justify-content: center;
+  color: #0f6e3c;
+  animation: duel-pop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1) 0.3s both;
+}
+
+.duel-result__line { margin: 0; font-size: 1rem; font-weight: 800; line-height: 1.35; }
+
+.duel-result__bonus {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  font-size: 0.86rem;
   font-weight: 700;
-  color: #000;
 }
 
-@media (max-width: 480px) {
-  .duel-card-modal {
-    width: 94vw;
-    max-height: 94dvh;
-    overflow-y: auto;
-  }
+/* A small piece in its player's ring. */
+.duel-mini {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  background: #fff;
+  border: 3px solid var(--ring);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
 
-  .duel-header {
-    padding: 0.5rem 0.75rem;
-    gap: 0.5rem;
-    flex-shrink: 0;
-  }
+.duel-mini img { width: 86%; height: 86%; object-fit: contain; }
 
-  .duel-header .duel-title {
-    font-size: 1.15rem;
-  }
+/* ---- Motion ---- */
 
-  .duel-body {
-    padding: 0.5rem;
-    gap: 0.4rem;
-  }
+@keyframes duel-fade { from { opacity: 0; } to { opacity: 1; } }
 
-  .duel-banner {
-    gap: 0.25rem;
-    padding: 0.35rem 0.5rem;
-    margin-bottom: 0;
-    font-size: 0.875rem;
-    overflow-wrap: anywhere;
-  }
+@keyframes duel-deal {
+  from { opacity: 0; transform: translateY(28px) scale(0.84); }
+  to { opacity: 1; transform: none; }
+}
 
-  .duel-vs {
-    margin: 0;
-    font-size: 1rem;
-    flex-shrink: 0;
-  }
+@keyframes duel-enter-left {
+  0% { opacity: 0; transform: translateX(-50px); }
+  70% { opacity: 1; transform: translateX(6px); }
+  100% { opacity: 1; transform: none; }
+}
 
-  .duel-meta {
-    margin-bottom: 0;
-  }
+@keyframes duel-enter-right {
+  0% { opacity: 0; transform: translateX(50px); }
+  70% { opacity: 1; transform: translateX(-6px); }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes duel-vs {
+  from { opacity: 0; transform: scale(2); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes duel-dot {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+
+@keyframes duel-pop {
+  from { opacity: 0; transform: scale(0.2); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes duel-crown {
+  from { opacity: 0; transform: translateY(-12px) scale(0.5); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes duel-victory {
+  0%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-10px); }
+  55% { transform: translateY(0); }
+  75% { transform: translateY(-4px); }
+}
+
+@keyframes duel-banner {
+  from { opacity: 0; transform: rotate(-12deg) scale(1.8); }
+  to { opacity: 1; transform: rotate(-3deg) scale(1); }
+}
+
+/* From the visitor's side of the track to the owner's, stopping beside the owner's piece. */
+/* ---- Smaller screens ---- */
+
+@media (max-width: 380px) {
+  .duel-overlay { padding: 0.5rem; }
+  .duel-card-modal { padding: 11px; gap: 7px; }
+  .duel-fighter__portrait { width: 46px; height: 46px; }
+  .duel-fighter__text strong { font-size: 0.95rem; }
+  .duel-vs { width: 32px; height: 32px; font-size: 0.9rem; }
+}
+
+/* A phone held sideways: the same upright card, printed smaller. */
+@media (max-height: 480px) {
+  .duel-overlay { padding: 0.4rem; }
+  .duel-card-modal { width: min(100%, 360px); max-height: calc(100dvh - 0.8rem); padding: 10px; gap: 5px; }
+  .duel-card-modal::before { inset: 4px; }
+  .duel-header { padding: 0.2rem 0.5rem 0.3rem; }
+  .duel-kicker,
+  .duel-subtitle,
+  .duel-fighter__status,
+  .duel-fighter__text small { display: none; }
+  .duel-title { font-size: 1.1rem; }
+  .duel-faceoff { padding: 0.2rem 0; }
+  .duel-fighter__portrait { width: 30px; height: 30px; border-width: 2px; }
+  .duel-vs { width: 26px; height: 26px; font-size: 0.75rem; }
+  .duel-result__title { font-size: 1.3rem; }
+  .duel-mini { width: 32px; height: 32px; border-width: 2px; }
+  .duel-result__track { height: 28px; margin-bottom: 18px; }
+  .duel-result__party small { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .duel-overlay,
+  .duel-card-modal,
+  .duel-fighter,
+  .duel-vs,
+  .duel-fighter__mark,
+  .duel-fighter__crown,
+  .duel-fighter--winner .duel-fighter__portrait,
+  .duel-result__title,
+  .duel-result__flow--blocked,
+  .duel-fighter__dots i { animation: none; }
 }

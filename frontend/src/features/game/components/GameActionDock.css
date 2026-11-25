@@ -55,10 +55,12 @@
 }
 
 @media (max-width: 1099px) {
+  /* Buttons share the full width. As a grid, the note that spans the row kept
+     every empty column open, which squeezed three buttons into one corner. */
   .game-action-dock {
     width: 100%;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+    display: flex;
+    flex-wrap: wrap;
     padding: 0.6rem 0.75rem var(--safe-bottom);
     border-width: 2px 0 0;
     border-radius: 16px 16px 0 0;
@@ -66,13 +68,13 @@
   }
 
   .game-action-dock__label,
-  .game-action-dock__deadline { grid-column: 1 / -1; }
-  .game-action-dock .action-btn { min-height: 48px; padding: 0.55rem 0.7rem; }
+  .game-action-dock__deadline { grid-column: 1 / -1; flex: 1 0 100%; }
+  .game-action-dock .action-btn { min-height: 48px; padding: 0.55rem 0.7rem; flex: 1 1 150px; }
   .game-action-dock .action-btn--primary { min-width: 0; }
 }
 
 @media (max-width: 620px) {
-  .game-action-dock { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .game-action-dock { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .game-action-dock > :only-child,
   .game-action-dock > button:only-of-type { grid-column: 1 / -1; }
   .game-action-dock .action-btn { font-size: 0.8rem; }

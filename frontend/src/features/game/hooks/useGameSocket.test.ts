@@ -5,7 +5,7 @@ import type { MathChallenge } from '../types/game.types';
 
 const socket = vi.hoisted(() => ({
   connected: true,
-  on: vi.fn(), off: vi.fn(), emit: vi.fn(), timeout: vi.fn(),
+  on: vi.fn(), off: vi.fn(), emit: vi.fn(), timeout: vi.fn(), checkConnection: vi.fn(),
 }));
 vi.mock('../../../shared/contexts/SocketContext', () => ({ useSocket: () => ({ socket }) }));
 
@@ -90,6 +90,20 @@ describe('gameplay commands', () => {
 
     act(() => { vi.advanceTimersByTime(600); result.current.emitBuyFull(); });
     expect(socket.emit.mock.calls.filter(([event]) => event === 'game:buy-full')).toHaveLength(2);
+  });
+
+  it('checks the link whenever an answer is sent, so one lost to a dead link can be given again', () => {
+    const { result } = renderHook(() => useGameSocket('game_one', events()));
+    act(() => { result.current.emitRoll(); result.current.emitBuyFull(); });
+    expect(socket.checkConnection).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.emitSmartBuyAnswer(0);
+      result.current.emitCardAnswer(1);
+      result.current.emitJailAnswer(2);
+      result.current.emitDuelAnswer(3);
+    });
+    expect(socket.checkConnection).toHaveBeenCalledTimes(4);
   });
 
   it('does not treat a different answer as a duplicate', () => {

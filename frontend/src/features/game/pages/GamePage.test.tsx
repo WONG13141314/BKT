@@ -10,12 +10,13 @@ vi.mock('../../../shared/contexts/SocketContext', () => ({
 }));
 vi.mock('../../auth/PlayerContext', () => ({ usePlayer: () => ({ player: { id: 'account-one' }, setPlayer: vi.fn() }) }));
 vi.mock('../hooks/useGameAudio', () => ({ useGameAudio: () => ({ play: vi.fn(), playMovementStep: vi.fn() }) }));
-vi.mock('../components/Board', () => ({ Board: ({ gameState, onMovementComplete, onScenesReady }: {
-  gameState: GameState; onMovementComplete: () => void; onScenesReady: () => void;
+vi.mock('../components/Board', () => ({ Board: ({ gameState, onMovementChange, onMovementComplete, onScenesReady }: {
+  gameState: GameState; onMovementChange: (moving: boolean) => void; onMovementComplete: () => void; onScenesReady: () => void;
 }) => <>
   <button data-phase={gameState.turnPhase} data-roll={gameState.diceRollId} onClick={onMovementComplete}>
     Finish board movement
   </button>
+  <button onClick={() => onMovementChange(true)}>Start board movement</button>
   <button onClick={onScenesReady}>Draw board</button>
 </> }));
 vi.mock('../components/PlayerPanel', () => ({ PlayerPanel: () => null }));
@@ -136,7 +137,7 @@ describe('live game question feedback', () => {
     receive('game:challenge', { playerId: 'seat-one', challenge: { ...makeQuestion('duel-question-1', 'MATH_DUEL'),
       hint: { content: 'Start here.', highlights: [] } } });
     expect(screen.queryByRole('button', { name: '6' })).not.toBeInTheDocument();
-    expect(screen.getByText(/Answer locked in/)).toBeVisible();
+    expect(screen.getByText(/Your answer is in/)).toBeVisible();
     receive('game:answer-result', { playerId: 'seat-one', challengeId: 'duel-question-1', result: answer });
     expect(screen.queryByText(answer.feedback)).not.toBeInTheDocument();
     receive('game:duel-result', { duel: { ...first, resolution }, resolution });
@@ -154,6 +155,21 @@ describe('live game question feedback', () => {
     expect(screen.queryByText(answer.feedback)).not.toBeInTheDocument();
   });
 
+  it('shows a duel question at once while a slow screen is still moving the pawn', () => {
+    mount();
+    receive('game:state', { state: makeState('MATH_DUEL') });
+    fireEvent.click(screen.getByRole('button', { name: 'Start board movement' }));
+
+    // Watching only: the duel card waits for the board, as before.
+    receive('game:duel', { duel: makeDuel('duel-watch'), myChallenge: null });
+    expect(screen.queryByText('Math Duel')).not.toBeInTheDocument();
+
+    // Answering: the question's clock is running, so it cannot wait.
+    receive('game:duel', { duel: makeDuel('duel-mine'), myChallenge: makeQuestion('duel-question', 'MATH_DUEL') });
+    expect(screen.getByRole('button', { name: '6' })).toBeVisible();
+    expect(screen.getByRole('timer')).toBeVisible();
+  });
+
   it('lets only the active player continue and sends the matching duel dismissal to the server', () => {
     mount();
     receive('game:state', { state: makeState('MATH_DUEL') });
@@ -164,7 +180,7 @@ describe('live game question feedback', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(socket.emit).toHaveBeenCalledWith('game:duel-continue', { gameId: 'game_ONE', duelId: duel.id });
-    expect(screen.queryByText('Property Dispute')).not.toBeInTheDocument();
+    expect(screen.queryByText('Math Duel')).not.toBeInTheDocument();
   });
 
   it('shows a bot duel without spectator controls and closes it when the active player continues', () => {
@@ -174,17 +190,17 @@ describe('live game question feedback', () => {
     const duel = { ...makeDuel('bot-duel'), challenger: { playerId: 'seat-two', hasAnswered: false, isCorrect: null },
       owner: { playerId: 'seat-three', hasAnswered: false, isCorrect: null } };
     receive('game:duel', { duel, myChallenge: null });
-    expect(screen.getByText(/is disputing the rent/)).toBeVisible();
+    expect(screen.getByText(/are answering a question/)).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
 
     receive('game:state', { state: { ...makeState('END_TURN'), players: botPlayers, currentPlayerIndex: 1 } });
     receive('game:duel-result', { duel: { ...duel, resolution }, resolution });
-    expect(screen.getByText(resolution.headline)).toBeVisible();
+    expect(screen.getByText(/pays? RM20 to /)).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
     receive('game:duel-dismissed', { duelId: duel.id });
-    expect(screen.queryByText('Property Dispute')).not.toBeInTheDocument();
+    expect(screen.queryByText('Math Duel')).not.toBeInTheDocument();
   });
 
   it('keeps a defending owner\'s private feedback visible without an inactive Continue button', () => {
@@ -218,10 +234,10 @@ describe('live game question feedback', () => {
     const duel = makeDuel('duel-1');
     receive('game:duel', { duel, myChallenge: null });
     receive('game:duel-result', { duel: { ...duel, resolution }, resolution });
-    expect(screen.getByText(resolution.headline)).toBeVisible();
+    expect(screen.getByText(/pays? RM20 to /)).toBeVisible();
 
     receive('game:state', { state: { ...makeState('JAIL_DECISION'), currentPlayerIndex: 1 } });
-    expect(screen.queryByText('Property Dispute')).not.toBeInTheDocument();
+    expect(screen.queryByText('Math Duel')).not.toBeInTheDocument();
   });
 
   it('preserves a same-question hint deadline and starts the next question with its fresh deadline', () => {
@@ -311,7 +327,7 @@ describe('live game question feedback', () => {
     const question = makeQuestion('duel-question-1', 'MATH_DUEL');
     receive('game:duel', { duel, myChallenge: question });
     fireEvent.click(screen.getByRole('button', { name: '6' }));
-    expect(screen.getByText(/Answer locked in/)).toBeVisible();
+    expect(screen.getByText(/Your answer is in/)).toBeVisible();
     socket.connected = false;
     receive('game:state', { state: makeState('MATH_DUEL') });
     socket.connected = true;
@@ -335,5 +351,52 @@ describe('live game question feedback', () => {
     receive('game:challenge', { playerId: 'seat-one', challenge: question });
     expect(screen.getByRole('button', { name: '6' })).toBeEnabled();
     expect(screen.getByRole('timer')).toHaveTextContent('55 seconds');
+  });
+});
+
+describe('study game: feedback before results', () => {
+  const scores = [
+    { playerId: 'seat-one', playerName: 'Alex', color: '#6366f1', tokenType: 'top_hat', isBot: false, cash: 900,
+      propertyValue: 0, levelUpValue: 0, netWorth: 900, totalCorrect: 3, totalQuestions: 5, rank: 1 },
+    { playerId: 'seat-two', playerName: 'Sam', color: '#f59e0b', tokenType: 'race_car', isBot: true, cash: 500,
+      propertyValue: 0, levelUpValue: 0, netWorth: 500, totalCorrect: 0, totalQuestions: 0, rank: 2 },
+  ];
+  const finish = (feedback?: unknown) => {
+    receive('game:state', { state: { ...makeState('END_TURN'), phase: 'FINISHED' } });
+    receive('game:finished', { scores, masteryReport: null, ...(feedback ? { feedback } : {}) });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    socket.connected = true;
+    socket.timeout.mockReturnValue(socket);
+  });
+
+  it('shows the feedback screen first and keeps the results hidden', () => {
+    mount();
+    finish({ gameRef: 'db-game-1', skills: ['Addition'], askPreference: false });
+
+    expect(screen.getByRole('heading', { name: /how was that game/i })).toBeInTheDocument();
+    // No winner and no scores yet: the result must not colour the answers.
+    expect(screen.queryByText(/wins/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('RM900')).not.toBeInTheDocument();
+  });
+
+  it('goes straight to the results in a normal game', () => {
+    mount();
+    finish();
+
+    expect(screen.queryByRole('heading', { name: /how was that game/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/alex wins/i)).toBeInTheDocument();
+  });
+
+  it('goes straight to the results after a reload once the feedback was sent', () => {
+    sessionStorage.setItem('mm.study-feedback:db-game-1', '1');
+    mount();
+    finish({ gameRef: 'db-game-1', skills: ['Addition'], askPreference: false });
+
+    expect(screen.queryByRole('heading', { name: /how was that game/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/alex wins/i)).toBeInTheDocument();
   });
 });

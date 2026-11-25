@@ -38,7 +38,7 @@ export function ChallengeTimer({ expiresAt, totalSeconds, paused }: Props) {
 
   return (
     <div className={`challenge-timer ${seconds <= 5 ? 'challenge-timer--critical' : ''}`} role="timer" aria-live="off">
-      <strong className="challenge-timer__seconds">{seconds} seconds</strong>
+      <strong className="challenge-timer__seconds">{formatTime(seconds)}</strong>
       <div className="challenge-timer__track">
         <div
           className={`challenge-timer__fill challenge-timer__fill--${urgency}`}
@@ -47,4 +47,10 @@ export function ChallengeTimer({ expiresAt, totalSeconds, paused }: Props) {
       </div>
     </div>
   );
+}
+
+/** "45 seconds" for a short answer time; minutes and seconds ("2:05 left") for a long one. */
+function formatTime(seconds: number): string {
+  if (seconds < 100) return `${seconds} seconds`;
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} left`;
 }

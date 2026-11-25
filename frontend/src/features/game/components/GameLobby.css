@@ -282,11 +282,20 @@
 
 /* ---- Actions ---- */
 
+/* Start and Ready stay in view however long the card is: on a laptop the
+   Start button used to sit below the bottom of the screen. */
 .lobby-actions {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   align-items: center;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 -0.25rem;
+  padding: 0.6rem 0.25rem 0.25rem;
+  background: #fff;
+  border-top: 3px solid #000;
 }
 
 .btn-start {
@@ -477,6 +486,8 @@
 
 @media (max-height: 720px) and (min-width: 700px) {
   .lobby-card { max-width: 720px; }
+  /* One row of eight tokens instead of two rows of four. */
+  .lobby-card .token-picker__options { grid-template-columns: repeat(8, minmax(0, 1fr)); }
   .players-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .player-slot { min-width: 0; }
   .add-bot-section { padding: 0.4rem 0; }

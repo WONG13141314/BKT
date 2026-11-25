@@ -5,14 +5,18 @@ import { PlayerPanel } from '../components/PlayerPanel';
 import { SpaceDetailsPanel } from '../components/SpaceDetailsPanel';
 import { TurnIndicator, type TurnFlash } from '../components/TurnIndicator';
 import { GameOverScreen } from '../components/GameOverScreen';
+import { FeedbackScreen } from '../../study/components/FeedbackScreen';
+import { studyService, type FeedbackForm } from '../../study/study.service';
 import { GameNotifications } from '../components/GameNotification';
 import { ColumnQuestion } from '../components/ColumnQuestion';
 import { LongDivisionQuestion } from '../components/LongDivisionQuestion';
 import { CardReveal } from '../components/CardReveal';
 import { TableFeed } from '../components/TableFeed';
 import { MathDuel } from '../components/MathDuel';
+import { MoneyFlights } from '../components/money/MoneyFlights';
 import { GameActionDock } from '../components/GameActionDock';
 import { ChallengeDialog } from '../components/ChallengeDialog';
+import { COLOR_GROUP_PRESENTATION } from '../config/board.presentation';
 import { AnswerFeedback } from '../components/AnswerFeedback';
 import {
   ChallengeLoading,
@@ -23,7 +27,7 @@ import {
   ReconnectNotice,
   SeatRecoveryScreen,
 } from '../components/GameStatusScreens';
-import { boardPresentationState } from '../utils/boardPresentation';
+import { boardPresentationState, movementKey } from '../utils/boardPresentation';
 import { usePlayer } from '../../auth/PlayerContext';
 import { useSocket } from '../../../shared/contexts/SocketContext';
 import { useGameState } from '../hooks/useGameState';
@@ -102,6 +106,8 @@ export function GamePage() {
   }, [questionContext, activeSeatId]);
 
   const [masteryReport, setMasteryReport] = useState<MasteryReport | null>(null);
+  /** Study games only: the feedback screen still to fill in before the results. */
+  const [feedbackForm, setFeedbackForm] = useState<FeedbackForm | null>(null);
   const [selectedTile, setSelectedTile] = useState(0);
   // A space the learner picked on the board stays open in the details card until closed or the turn passes.
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -141,7 +147,7 @@ export function GamePage() {
   const [shownDice, setShownDice] = useState<{ rollId: number; values: [number, number] } | null>(null);
   // A correct Math Escape (or a final-turn release) rolls on the server at once.
   // Present that roll only after the answer card is dismissed.
-  const holdRollForAnswer = gameState?.turnPhase === 'MOVING' && !!answerResult;
+  const holdRollForAnswer = gameState?.turnPhase === 'MOVING' && !gameState.cardMove && !!answerResult;
   // The table stays hidden until the 3D dice and tokens have drawn, so it opens complete.
   const [boardReady, setBoardReady] = useState(false);
   const handleScenesReady = useCallback(() => setBoardReady(true), []);
@@ -221,6 +227,7 @@ export function GamePage() {
       playSound('gameOver');
       setFinalScores(data.scores);
       setMasteryReport(data.masteryReport ?? null);
+      setFeedbackForm(data.feedback && !studyService.isFeedbackSent(data.feedback.gameRef) ? data.feedback : null);
       dismissAnswerResult();
       dismissDuelResult();
     },
@@ -243,7 +250,8 @@ export function GamePage() {
 
   // ---- Visual pacing (never blocks the server state machine) ----
   const prevPlayerIdxRef = useRef<number | null>(null);
-  const acknowledgedMovementRollRef = useRef<number | null>(null);
+  // A roll and a Challenge Card move in the same turn are acknowledged separately.
+  const acknowledgedMovementRef = useRef<string | null>(null);
 
   const handleMovementChange = useCallback((isMoving: boolean) => {
     setIsPawnMoving(isMoving);
@@ -252,9 +260,10 @@ export function GamePage() {
   const handleMovementComplete = useCallback(() => {
     setIsPawnMoving(false);
     if (!gameState || gameState.turnPhase !== 'MOVING' || holdRollForAnswer) return;
-    if (acknowledgedMovementRollRef.current === gameState.diceRollId) return;
+    const movement = movementKey(gameState);
+    if (acknowledgedMovementRef.current === movement) return;
 
-    acknowledgedMovementRollRef.current = gameState.diceRollId;
+    acknowledgedMovementRef.current = movement;
     emitMovementComplete(gameState.diceRollId);
   }, [emitMovementComplete, gameState, holdRollForAnswer]);
 
@@ -368,7 +377,8 @@ export function GamePage() {
     challenge: MathChallenge,
     onAnswer: (index: number) => boolean | void,
     revealedAnswer: string | null,
-    disabled: boolean
+    disabled: boolean,
+    result?: React.ReactNode,
   ) {
     const shared = {
       options: challenge.options,
@@ -383,21 +393,23 @@ export function GamePage() {
     const questionData = challenge.questionData;
 
     if (questionData.type === 'column') {
-      return <ColumnQuestion key={`${challenge.id}:${questionRecoveryRevision}`} {...shared} question={questionData} revealedAnswer={revealedAnswer} />;
+      return <ColumnQuestion key={`${challenge.id}:${questionRecoveryRevision}`} {...shared} question={questionData} revealedAnswer={revealedAnswer} result={result} />;
     }
     return (
-      <LongDivisionQuestion key={`${challenge.id}:${questionRecoveryRevision}`} {...shared} question={questionData} revealedAnswer={revealedAnswer} />
+      <LongDivisionQuestion key={`${challenge.id}:${questionRecoveryRevision}`} {...shared} question={questionData} revealedAnswer={revealedAnswer} result={result} />
     );
   }
 
   function renderQuestion() {
     if (!activeChallenge) return null;
     // The server only tells us the answer once it has graded the attempt.
+    // Once graded, the verdict is stamped onto the same card, under the answer.
     return renderChallengeBody(
       activeChallenge,
       handleAnswer,
       answerResult?.correctAnswer ?? null,
-      !!answerResult
+      !!answerResult,
+      answerResult ? <AnswerFeedback result={answerResult} onContinue={dismissAnswerResult} /> : undefined,
     );
   }
 
@@ -408,6 +420,13 @@ export function GamePage() {
    */
   function renderDuelQuestion(challenge: MathChallenge) {
     return renderChallengeBody(challenge, handleDuelAnswer, null, false);
+  }
+
+  /** A Discount Question is about a property: its card wears that property's colour band and name. */
+  function propertyBand(context: string): { band?: string | null; kicker?: string } {
+    if (context !== 'SMART_BUY' || !gameState) return {};
+    const tile = gameState.tiles[gameState.pendingTileEvent?.tileIndex ?? -1];
+    return tile ? { band: COLOR_GROUP_PRESENTATION[tile.colorGroup ?? ''] ?? null, kicker: tile.name } : {};
   }
 
   // ---- Loading / Error states ----
@@ -428,11 +447,14 @@ export function GamePage() {
 
   // ---- Game Over ----
   if (gameState.phase === 'FINISHED' && finalScores) {
+    // A study game asks how it went first, so the results cannot colour the answers.
+    if (feedbackForm) return <FeedbackScreen form={feedbackForm} onDone={() => setFeedbackForm(null)} />;
     return (
       <GameOverScreen
         scores={finalScores}
         masteryReport={masteryReport}
-        onExit={() => navigate('/')}
+        // A study pupil goes back to their session page, which shows the next step.
+        onExit={() => navigate(player?.participantCode ? '/study/session' : '/')}
       />
     );
   }
@@ -472,15 +494,18 @@ export function GamePage() {
         onDiceRollingChange={handleDiceRollingChange}
         onMovementChange={handleMovementChange}
         onMovementStep={playMovementStep}
+        onClashHit={(hit) => playSound(hit === 0 ? 'clash' : 'clashBig')}
         onMovementComplete={handleMovementComplete}
         onScenesReady={handleScenesReady}
         onRouteChange={setRoute}
         cardDraw={cardDraw.tableDraw}
       />
 
+      <MoneyFlights gameId={gameState.id} players={gameState.players} turnPhase={gameState.turnPhase} onCoin={() => playSound('coin')} />
+
       <a className="skip-to-actions" href="#game-actions">Skip to game actions</a>
 
-      <div className="game-hud">
+      <div className={`game-hud${renderPhase === 'CARD_DRAW' ? ' game-hud--card' : ''}`}>
         <TurnIndicator
           currentPlayer={currentPlayer}
           isMyTurn={isMyTurn}
@@ -540,7 +565,9 @@ export function GamePage() {
       </div>
 
       {/* Math Duel — shown to the whole table, not just the active player. */}
-      {duel && !isBoardAnimating && (
+      {/* A learner who must answer sees it at once: its clock is already running,
+          and a slow screen still moving a pawn used to hide the question meanwhile. */}
+      {duel && (!isBoardAnimating || !!duelChallenge) && (
         <MathDuel
           duel={duel}
           players={gameState.players}
@@ -548,7 +575,9 @@ export function GamePage() {
           isMyTurnToAnswer={!!duelChallenge}
           questionSlot={duelChallenge ? renderDuelQuestion(duelChallenge) : null}
           answerResult={duelAnswerResult}
+          tileColour={COLOR_GROUP_PRESENTATION[gameState.tiles[duel.tileIndex]?.colorGroup ?? ''] ?? null}
           onContinue={isMyTurn && isConnected ? handleDuelContinue : undefined}
+          onCoin={() => playSound('coin')}
         />
       )}
 
@@ -556,10 +585,10 @@ export function GamePage() {
       {showChallenge && (
         <ChallengeDialog
           title={formatContext(activeChallenge!.context)}
+          {...propertyBand(activeChallenge!.context)}
+          stake={answerResult ? undefined : contextStake(activeChallenge!.context)}
         >
-          {answerResult
-            ? <AnswerFeedback result={answerResult} onContinue={dismissAnswerResult} />
-            : renderQuestion()}
+          {renderQuestion()}
         </ChallengeDialog>
       )}
 
@@ -604,10 +633,20 @@ const QUESTION_PHASE_CONTEXTS: Partial<Record<string, string>> = {
 
 function formatContext(context: string): string {
   const labels: Record<string, string> = {
-    MATH_DUEL: 'Rent Defence',
-    SMART_BUY: 'Bank Offer',
+    MATH_DUEL: 'Math Duel',
+    SMART_BUY: 'Discount Question',
     CHALLENGE_CARD: 'Challenge Card',
     JAIL_ESCAPE: 'Jail Escape',
   };
   return labels[context] || context;
+}
+
+/** What a right answer is worth, in one short line under the title. */
+function contextStake(context: string): string | undefined {
+  const stakes: Record<string, string> = {
+    SMART_BUY: 'Right answer: buy this property for 20% less.',
+    CHALLENGE_CARD: 'Right answer: you win the card’s prize.',
+    JAIL_ESCAPE: 'Right answer: you leave jail.',
+  };
+  return stakes[context];
 }
