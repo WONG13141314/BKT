@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Check, Printer, RefreshCw, UserPlus, Users } from 'lucide-react';
+import { ArrowLeft, Check, Download, Printer, RefreshCw, UserPlus, Users } from 'lucide-react';
 import { usePlayer } from '../../auth/PlayerContext';
 import { studyService, type StudyOverview } from '../study.service';
 import './ResearcherPage.css';
@@ -63,6 +63,19 @@ export function ResearcherPage() {
   const makeGroups = () => void run(async () => {
     const created = await studyService.createGroups(session);
     return `${created.groups.length} groups made: ${created.groups.join(', ')}.`;
+  });
+
+  const downloadData = () => void run(async () => {
+    const { blob, fileName } = await studyService.exportData();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName ?? 'mathopoly-study-data.zip';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    return `Study data downloaded: ${link.download}`;
   });
 
   const move = (participantCode: string, groupCode: string) => void run(async () => {
@@ -132,6 +145,13 @@ export function ResearcherPage() {
           <p>One card for each participant, with the code and the 4 letters.</p>
           <button type="button" className="researcher-button researcher-button--main" onClick={() => window.print()}
             disabled={participants.length === 0}>Print cards</button>
+        </section>
+
+        <section className="researcher-panel">
+          <h2><Download size={18} aria-hidden="true" /> 4. Download data</h2>
+          <p>All study data as one ZIP: a CSV file for each table, by participant code, with a README.</p>
+          <button type="button" className="researcher-button researcher-button--main" onClick={downloadData}
+            disabled={isBusy}>Download study data</button>
         </section>
       </div>
 

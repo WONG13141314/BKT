@@ -1,6 +1,6 @@
 // Study session requests and the pupil's screen name.
 
-import { apiFetch } from '../../shared/utils/api';
+import { apiDownload, apiFetch } from '../../shared/utils/api';
 import type { MathChallenge } from '../game/types/game.types';
 
 const NAME_KEY = 'mm.study-name';
@@ -115,6 +115,9 @@ export const studyService = {
   // ---- Researcher ----
 
   overview: (): Promise<StudyOverview> => apiFetch('/study/overview'),
+
+  /** All study data as one ZIP of CSV files (researchers only). */
+  exportData: () => apiDownload('/study/export'),
 
   createParticipants: (count: number, yearGroup: number): Promise<{ participants: unknown[] }> =>
     apiFetch('/study/participants', { method: 'POST', body: JSON.stringify({ count, yearGroup }) }),

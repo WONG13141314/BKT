@@ -470,6 +470,41 @@ describe('Cloudflare SQL against the existing PostgreSQL schema', () => {
       .toEqual([{ shadowOf: null }, { shadowOf: 'P002' }]);
   });
 
+  it('exports study data only: study games and the training round, never normal play', async () => {
+    await postgres.query(`UPDATE players SET "participantCode" = 'P001', "groupCode" = 'G01', "yearGroup" = 5 WHERE id = 'db-player-1'`);
+    await postgres.query(`INSERT INTO study_groups (code, session, "firstMode") VALUES ('G01', 1, 'SOLO')`);
+    await persistence.persistSnapshot('db-player-1', { mastery: { Addition: 0.9 }, attempts: { Addition: 3 }, responseTimesMs: [5_000] });
+
+    const study = makeGameState({ dbGameId: 'db-study-game' });
+    study.study = { mode: 'SOLO', groupCode: 'G01', groupSize: 3, session: 1, orderPosition: 1 };
+    study.players[1] = { ...study.players[1], isBot: true, playerId: 'bot_1', name: 'Bot Ali', shadow: { of: 'P002', responseTimesMs: [5_000] } };
+    await persistence.persistGameStart({ state: study });
+    await persistence.persistGameStart({ state: makeGameState({ dbGameId: 'db-normal-game' }) });
+
+    await persistence.persistAttempt(event('attempt-warmup', {
+      dbGameId: null, challenge: makePrivateChallenge({ id: 'warm', context: 'WARMUP' }) }));
+    await persistence.persistAttempt(event('attempt-study', {
+      dbGameId: 'db-study-game', challenge: makePrivateChallenge({ id: 'study', context: 'SMART_BUY' }) }));
+    await persistence.persistAttempt(event('attempt-normal', {
+      dbGameId: 'db-normal-game', challenge: makePrivateChallenge({ id: 'normal', context: 'SMART_BUY' }) }));
+    await database.saveFeedback('db-player-1', {
+      gameRef: 'db-study-game', itemsVersion: 'placeholder-v1', enjoy: [5, 4, 4, 3], playAgain: 'YES',
+      ratings: { Addition: 'JUST_RIGHT' }, preference: null,
+    });
+
+    const rows = await database.studyExportRows();
+    expect(rows.games.map((game) => game.id)).toEqual(['db-study-game']);
+    expect(rows.gamePlayers).toHaveLength(2);
+    expect(rows.gamePlayers.map((seat) => seat.shadowOf)).toEqual([null, 'P002']);
+    // The training round (no game) and the study game, but not normal play.
+    expect(rows.attempts.map((attempt) => attempt.context).sort()).toEqual(['SMART_BUY', 'WARMUP']);
+    expect(rows.attempts.every((attempt) => attempt.participantCode === 'P001')).toBe(true);
+    expect(rows.participants).toEqual([expect.objectContaining({ participantCode: 'P001', groupCode: 'G01' })]);
+    expect(rows.snapshots).toHaveLength(1);
+    expect(rows.feedback).toEqual([expect.objectContaining({ participantCode: 'P001', mode: 'SOLO', enjoy1: 5 })]);
+    expect(rows.groups).toEqual([expect.objectContaining({ code: 'G01', firstMode: 'SOLO' })]);
+  });
+
   it('saves a training answer with the WARMUP context and no game', async () => {
     const training = event('synthetic-training-answer', {
       dbGameId: null, challenge: makePrivateChallenge({ context: 'WARMUP' }),

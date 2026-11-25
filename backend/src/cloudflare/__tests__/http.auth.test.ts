@@ -1,3 +1,4 @@
+import { strFromU8, unzipSync } from 'fflate';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { handleApiRequest } from '../http';
@@ -39,6 +40,10 @@ function databaseFixture(): { database: AuthDatabase; players: Map<string, Datab
     })),
     saveFeedback: jest.fn(async (_playerId, feedback) => feedback.gameRef === 'db-game-1'),
     studyOverview: jest.fn(async () => ({ participants: [], groups: [] })),
+    studyExportRows: jest.fn(async () => ({
+      participants: [{ participantCode: 'P001', yearGroup: 5, groupCode: 'G01', trainingComplete: true, createdAt: '2026-11-25T01:00:00.000Z' }],
+      groups: [], groupChanges: [], games: [], gamePlayers: [], attempts: [], snapshots: [], feedback: [],
+    })),
     createGroups: jest.fn(async () => ['G01']),
     moveParticipant: jest.fn(async (_code, group) => group !== 'G99'),
     studyFacts: jest.fn(async () => null),
@@ -207,6 +212,7 @@ describe('study participants', () => {
 
     for (const [path, method, body] of [
       ['/api/study/overview', 'GET', undefined],
+      ['/api/study/export', 'GET', undefined],
       ['/api/study/groups', 'POST', { session: 1 }],
       ['/api/study/groups/move', 'POST', { participantCode: 'P001', groupCode: 'G01' }],
     ] as const) {
@@ -221,6 +227,27 @@ describe('study participants', () => {
       '/api/study/groups/move', 'POST', { participantCode: 'P001', groupCode: 'G99' }, admin,
     ), env, database);
     expect(unknown.status).toBe(404);
+  });
+
+  it('gives a researcher all study data as one ZIP of CSV files', async () => {
+    const { database, players } = databaseFixture();
+    const admin = await researcher(database, players);
+
+    const response = await handleApiRequest(request('/api/study/export', 'GET', undefined, admin), env, database);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/zip');
+    expect(response.headers.get('content-disposition')).toMatch(/^attachment; filename="mathopoly-study-data-\d{8}-\d{4}\.zip"$/);
+    const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual([
+      'README.txt', 'attempts.csv', 'feedback.csv', 'game_players.csv', 'games.csv', 'group_changes.csv',
+      'groups.csv', 'participants.csv', 'snapshots.csv',
+    ]);
+    expect(strFromU8(files['participants.csv']).split('\r\n')).toEqual([
+      'participantCode,yearGroup,groupCode,trainingComplete,createdAt',
+      'P001,5,G01,true,2026-11-25T01:00:00.000Z',
+      '',
+    ]);
   });
 
   it('says when a class cannot be split into groups', async () => {

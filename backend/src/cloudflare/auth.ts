@@ -6,12 +6,13 @@ import {
   nextStudyStep, type CreateParticipantsInput, type FeedbackInput, type ParticipantSignInInput, type StudyStep,
 } from '../features/study/study';
 import { CloudflareDatabase, type DatabasePlayer, type ParticipantCard, type StudyOverview } from './database';
+import { studyExportZip } from '../features/study/export';
 import type { WorkerEnv } from './types';
 
 export type AuthDatabase = Pick<CloudflareDatabase,
   'findPlayerById' | 'findPlayerByUsername' | 'createGuest' | 'touchPlayer' |
   'claimPlayer' | 'updateProfile' | 'createParticipants' | 'findParticipantByCode' | 'saveFeedback' |
-  'studyOverview' | 'createGroups' | 'moveParticipant' | 'studyFacts' | 'saveStudyRoom'>;
+  'studyOverview' | 'createGroups' | 'moveParticipant' | 'studyFacts' | 'saveStudyRoom' | 'studyExportRows'>;
 
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number) {
@@ -180,6 +181,11 @@ export function createAuthService(
     async studyOverview(requester: PublicPlayer): Promise<StudyOverview> {
       if (requester.role !== 'ADMIN') throw new ApiError('Researchers only', 403);
       return database.studyOverview();
+    },
+    /** Researchers only: all study data as one ZIP of CSV files with a README. */
+    async studyExport(requester: PublicPlayer, now: Date = new Date()): Promise<Uint8Array> {
+      if (requester.role !== 'ADMIN') throw new ApiError('Researchers only', 403);
+      return studyExportZip(await database.studyExportRows(), now);
     },
     /** Researchers only: put the pupils who have no group into groups. */
     async createGroups(requester: PublicPlayer, session: number): Promise<string[]> {

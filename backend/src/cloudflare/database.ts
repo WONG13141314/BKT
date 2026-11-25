@@ -9,6 +9,7 @@ import {
   groupCode, groupSizes, newAccessKey, type FeedbackInput, type GameMode, type StudyFacts,
 } from '../features/study/study';
 import type { TrainingSnapshot } from '../features/study/training';
+import type { StudyExportRows } from '../features/study/export';
 
 export interface SqlStatement {
   text: string;
@@ -178,6 +179,49 @@ export class CloudflareDatabase {
   }
 
   /** Everything the researcher's page shows: every pupil, their group and their progress. */
+  /**
+   * Every study table the analysis needs (plan #18), as raw rows. Study data
+   * only: study games, their seats and feedback, and each participant's
+   * training-round and study-game answers. Pupils appear by code only.
+   */
+  async studyExportRows(): Promise<StudyExportRows> {
+    const q = (text: string) => this.sql.query<Record<string, unknown>>(text);
+    const [participants, groups, groupChanges, games, gamePlayers, attempts, snapshots, feedback] = await Promise.all([
+      q(`SELECT p."participantCode", p."yearGroup", p."groupCode", p."createdAt",
+           EXISTS (SELECT 1 FROM study_snapshots s WHERE s."playerId" = p.id) AS "trainingComplete"
+         FROM players p WHERE p."participantCode" IS NOT NULL`),
+      q('SELECT code, session, "firstMode", "createdAt" FROM study_groups ORDER BY code'),
+      q(`SELECT "participantCode", "fromGroup", "toGroup", note, "createdAt"
+         FROM study_group_changes ORDER BY "createdAt"`),
+      q(`SELECT id, "roomCode", mode, "groupCode", "groupSize", session, "orderPosition", status,
+           "createdAt", "endedAt", "endReason", round, "maxRounds"
+         FROM games WHERE "isStudy" = true ORDER BY "createdAt", id`),
+      q(`SELECT seat."gameId", seat."turnOrder", p."participantCode", seat."isBot", seat."shadowOf", seat.rank,
+           seat."finalCash", seat."finalNetWorth", seat."totalCorrect", seat."totalQuestions", seat."awayAtEnd"
+         FROM game_players seat JOIN games game ON game.id = seat."gameId"
+         LEFT JOIN players p ON p.id = seat."playerId"
+         WHERE game."isStudy" = true ORDER BY game."createdAt", seat."gameId", seat."turnOrder"`),
+      q(`SELECT a.id, p."participantCode", a."gameId", a.context, skill.name AS skill, a.difficulty, a."questionData",
+           a."correctAnswer", a."selectedAnswer", a."isCorrect", a."timedOut", a."timeMs", a."hintLevel",
+           a."pMasteryBefore", a."pMasteryAfter", a."predictedPCorrect", a."opportunityIndex", a."answeredAt"
+         FROM question_attempts a
+         JOIN players p ON p.id = a."playerId"
+         JOIN skills skill ON skill.id = a."skillId"
+         LEFT JOIN games game ON game.id = a."gameId"
+         WHERE p."participantCode" IS NOT NULL AND (a."gameId" IS NULL OR game."isStudy" = true)
+         ORDER BY p."participantCode", a."answeredAt", a.id`),
+      q(`SELECT p."participantCode", s.mastery, s.attempts, s."responseTimesMs", s."createdAt"
+         FROM study_snapshots s JOIN players p ON p.id = s."playerId"
+         WHERE p."participantCode" IS NOT NULL`),
+      q(`SELECT p."participantCode", f."gameId", game.mode, game."orderPosition", f."itemsVersion",
+           f.enjoy1, f.enjoy2, f.enjoy3, f.enjoy4, f."playAgain", f.ratings, f.preference, f."createdAt"
+         FROM study_feedback f JOIN players p ON p.id = f."playerId"
+         LEFT JOIN games game ON game.id = f."gameId"
+         ORDER BY p."participantCode", game."orderPosition", f."createdAt"`),
+    ]);
+    return { participants, groups, groupChanges, games, gamePlayers, attempts, snapshots, feedback };
+  }
+
   async studyOverview(): Promise<StudyOverview> {
     const participants = await this.sql.query<Record<string, unknown>>(
       `SELECT p."participantCode", p."accessKey", p."yearGroup", p."groupCode",

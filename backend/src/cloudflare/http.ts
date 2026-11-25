@@ -56,6 +56,7 @@ export async function handleApiRequest(
       (path === '/api/study/participants' && method === 'POST') ||
       (path === '/api/study/feedback' && method === 'POST') ||
       (path === '/api/study/overview' && method === 'GET') ||
+      (path === '/api/study/export' && method === 'GET') ||
       (path === '/api/study/groups' && method === 'POST') ||
       (path === '/api/study/groups/move' && method === 'POST') ||
       (path === '/api/study/me' && method === 'GET') ||
@@ -70,6 +71,18 @@ export async function handleApiRequest(
       return jsonResponse({ participants }, 201);
     }
     if (path === '/api/study/overview') return jsonResponse(await auth.studyOverview(player));
+    if (path === '/api/study/export') {
+      const now = new Date();
+      const zip = await auth.studyExport(player, now);
+      const stamp = now.toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+      return new Response(zip.slice().buffer as ArrayBuffer, {
+        headers: {
+          'content-type': 'application/zip',
+          'content-disposition': `attachment; filename="mathopoly-study-data-${stamp}.zip"`,
+          'cache-control': 'no-store',
+        },
+      });
+    }
     if (path === '/api/study/groups') {
       const { session } = createGroupsSchema.parse(await readJson(request));
       return jsonResponse({ groups: await auth.createGroups(player, session) }, 201);

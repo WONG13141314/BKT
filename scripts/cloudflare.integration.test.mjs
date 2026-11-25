@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { strFromU8, unzipSync } from 'fflate';
 import { createTestRuntime } from './cloudflare-test-runtime.mjs';
 
 /** Browser-compatible WS client, including the gateway's redirect/resume frames. */
@@ -697,6 +698,21 @@ test('Cloudflare runtime preserves auth, multiplayer gameplay and durable recove
         (await fixture.postgres.query('SELECT * FROM game_players')).rows,
       ]);
       assert.equal(stored.includes('Aina'), false, 'a typed name must never reach the database');
+
+      // The researcher downloads everything as one ZIP; nobody else can.
+      assert.equal((await api('/api/study/export', { token: pupil.data.token })).status, 403);
+      const download = await fetch(new URL('/api/study/export', fixture.url), { headers: { authorization: `Bearer ${researcher.token}` } });
+      assert.equal(download.status, 200);
+      assert.equal(download.headers.get('content-type'), 'application/zip');
+      const zip = unzipSync(new Uint8Array(await download.arrayBuffer()));
+      const rowsOf = (name) => strFromU8(zip[name]).trimEnd().split(/\r\n/);
+      const [attemptHeader, ...attemptRows] = rowsOf('attempts.csv');
+      assert.equal(attemptRows.length, 12, 'the twelve training answers');
+      const contextAt = attemptHeader.split(',').indexOf('context');
+      assert.ok(attemptRows.every((row) => row.split(',')[contextAt] === 'WARMUP'));
+      assert.ok(rowsOf('games.csv')[1].includes(studyCode));
+      assert.ok(rowsOf('game_players.csv').some((row) => row.includes(otherCard.participantCode)), 'the classmate the shadow bot copied');
+      assert.equal(JSON.stringify(Object.values(zip).map((file) => strFromU8(file))).includes('Aina'), false);
     });
 
     await t.test('invalid JWT explicitly reports connect_error and closes with 4401', async () => {
