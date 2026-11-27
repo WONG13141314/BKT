@@ -46,6 +46,7 @@ import type { GamePersistencePort, GameStateStore } from './game.persistence.typ
 import { RECENT_SKILL_HISTORY_LIMIT } from '../../bkt/bkt.selector';
 import { SKILL_NAMES, type SkillName } from './game.constants';
 import type { StudySettings } from '../study/study';
+import { trackWaiting } from './engine/waiting';
 
 /** A game that may not start yet. Its message is written for the players' screen. */
 export class GameStartError extends Error {
@@ -231,6 +232,14 @@ export function createGameService(options: GameRuntimeOptions) {
     },
 
     listGames: (): GameState[] => [...activeGames.values()],
+
+    /** Bring every pupil's waiting clock up to date; the room calls this after each change. */
+    trackWaiting: (now: number = Date.now()): void => {
+      for (const state of [...activeGames.values()]) {
+        const next = trackWaiting(state, now);
+        if (next !== state) activeGames.set(state.id, next);
+      }
+    },
 
     /** Plain room-owned state; no transport connections or timer handles. */
     snapshot: (): GameState[] => structuredClone([...activeGames.values()]),

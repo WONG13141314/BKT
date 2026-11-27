@@ -423,7 +423,13 @@ test('Cloudflare runtime preserves auth, multiplayer gameplay and durable recove
       assertNoAnswer(challenge);
       assert.ok(Array.isArray(challenge.options));
       assert.equal(second.frames.slice(spectatorMark).some((frame) => frame.event === 'game:challenge'), false);
-      const serverQuestion = (await roomTest(code, 'snapshot')).games[0].currentChallenge;
+      const serverGame = (await roomTest(code, 'snapshot')).games[0];
+      const serverQuestion = serverGame.currentChallenge;
+      // The room keeps each pupil's waiting clock: the one answering is active, the other waits.
+      for (const [index, seat] of serverGame.players.entries()) {
+        if (index === serverGame.currentPlayerIndex) assert.equal(seat.waiting.since, null, 'the player answering is not waiting');
+        else assert.equal(typeof seat.waiting.since, 'number', 'the other player is waiting');
+      }
       const selectedIndex = serverQuestion.correctIndex;
       assert.ok(selectedIndex >= 0, 'The isolated fixture must submit a genuinely correct answer');
       fixture.setDatabaseUnavailable(true);
@@ -712,6 +718,7 @@ test('Cloudflare runtime preserves auth, multiplayer gameplay and durable recove
       assert.ok(attemptRows.every((row) => row.split(',')[contextAt] === 'WARMUP'));
       assert.ok(rowsOf('games.csv')[1].includes(studyCode));
       assert.ok(rowsOf('game_players.csv').some((row) => row.includes(otherCard.participantCode)), 'the classmate the shadow bot copied');
+      assert.ok(rowsOf('game_players.csv')[0].endsWith(',waitTotalMs,waitLongestMs'), 'waiting time is exported');
       assert.equal(JSON.stringify(Object.values(zip).map((file) => strFromU8(file))).includes('Aina'), false);
     });
 

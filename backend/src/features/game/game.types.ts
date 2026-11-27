@@ -118,6 +118,18 @@ export interface PlayerState {
   autopilot?: boolean;
   /** "Help me start" cues used this match; server-only so hint use stays private. */
   hintsUsed?: number;
+  /** Pupils only: how long they have waited for others this match. Server-only. */
+  waiting?: WaitingClock;
+}
+
+/** One pupil's waiting clock (see `engine/waiting.ts`). */
+export interface WaitingClock {
+  /** Finished waits added together, in milliseconds. */
+  totalMs: number;
+  /** The longest finished wait, in milliseconds. */
+  longestMs: number;
+  /** When the current wait began; null while the pupil is active or not timed. */
+  since: number | null;
 }
 
 /** Who a shadow bot copies, and how fast that classmate answered in training. */

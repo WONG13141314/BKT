@@ -219,6 +219,11 @@ model GamePlayer {
   /// group-mate it copied (P007). Null for pupils and ordinary bots.
   shadowOf String?
 
+  /// Pupils only: time spent waiting while others played (not their own turn
+  /// or duel), in milliseconds — the total and the longest single wait.
+  waitTotalMs   Int?
+  waitLongestMs Int?
+
   game   Game    @relation(fields: [gameId], references: [id], onDelete: Cascade)
   player Player? @relation(fields: [playerId], references: [id], onDelete: SetNull)
 

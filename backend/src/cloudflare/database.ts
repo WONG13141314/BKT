@@ -5,6 +5,7 @@ import {
 } from '../features/game/game.persistence.shared';
 import type { AttemptRecord, PlayerPriors, ShadowSource } from '../features/game/game.persistence.types';
 import type { FinalScore, GameState } from '../features/game/game.types';
+import { waitingTotals } from '../features/game/engine/waiting';
 import {
   groupCode, groupSizes, newAccessKey, type FeedbackInput, type GameMode, type StudyFacts,
 } from '../features/study/study';
@@ -197,7 +198,8 @@ export class CloudflareDatabase {
            "createdAt", "endedAt", "endReason", round, "maxRounds"
          FROM games WHERE "isStudy" = true ORDER BY "createdAt", id`),
       q(`SELECT seat."gameId", seat."turnOrder", p."participantCode", seat."isBot", seat."shadowOf", seat.rank,
-           seat."finalCash", seat."finalNetWorth", seat."totalCorrect", seat."totalQuestions", seat."awayAtEnd"
+           seat."finalCash", seat."finalNetWorth", seat."totalCorrect", seat."totalQuestions", seat."awayAtEnd",
+           seat."waitTotalMs", seat."waitLongestMs"
          FROM game_players seat JOIN games game ON game.id = seat."gameId"
          LEFT JOIN players p ON p.id = seat."playerId"
          WHERE game."isStudy" = true ORDER BY game."createdAt", seat."gameId", seat."turnOrder"`),
@@ -601,6 +603,8 @@ export class CloudflarePersistence {
     const endedAt = new Date(event.endedAt);
     if (!Number.isFinite(endedAt.getTime())) throw new Error('Invalid game end time');
     const rankById = new Map(scores.map((score) => [score.playerId, score]));
+    // A wait still open when the game ended is closed at the end time.
+    const waits = new Map(state.players.map((player, index) => [index, waitingTotals(player, endedAt.getTime())]));
     // The start row is normally there already. The study columns are repeated
     // so the record is complete even if that earlier write never arrived.
     const statements: SqlStatement[] = [{
@@ -619,19 +623,21 @@ export class CloudflarePersistence {
       statements.push({
         text: `INSERT INTO game_players
           (id, "gameId", "playerId", name, "isBot", color, "turnOrder", "finalCash",
-           "finalNetWorth", rank, "totalCorrect", "totalQuestions", "awayAtEnd", "shadowOf")
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           "finalNetWorth", rank, "totalCorrect", "totalQuestions", "awayAtEnd", "shadowOf",
+           "waitTotalMs", "waitLongestMs")
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
           ON CONFLICT ("gameId", "turnOrder") DO UPDATE SET
             "playerId" = EXCLUDED."playerId", name = EXCLUDED.name, "isBot" = EXCLUDED."isBot",
             color = EXCLUDED.color, "finalCash" = EXCLUDED."finalCash",
             "finalNetWorth" = EXCLUDED."finalNetWorth", rank = EXCLUDED.rank,
             "totalCorrect" = EXCLUDED."totalCorrect", "totalQuestions" = EXCLUDED."totalQuestions",
-            "awayAtEnd" = EXCLUDED."awayAtEnd", "shadowOf" = EXCLUDED."shadowOf"`,
+            "awayAtEnd" = EXCLUDED."awayAtEnd", "shadowOf" = EXCLUDED."shadowOf",
+            "waitTotalMs" = EXCLUDED."waitTotalMs", "waitLongestMs" = EXCLUDED."waitLongestMs"`,
         values: [crypto.randomUUID(), state.dbGameId, player.isBot ? null : player.playerId,
           savedSeatName(player), player.isBot, player.color, index, score?.cash ?? player.money,
           score?.netWorth ?? player.money, score?.rank ?? null,
           player.totalCorrect, player.totalQuestions, !player.isBot && player.autopilot === true,
-          player.shadow?.of ?? null],
+          player.shadow?.of ?? null, waits.get(index)?.totalMs ?? null, waits.get(index)?.longestMs ?? null],
       });
     }
     await this.sql.transaction(statements);

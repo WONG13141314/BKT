@@ -241,6 +241,9 @@ export class GameRoom {
       const before = this.snapshot();
       try {
         const result = await task();
+        // Every change to a game passes through here, so each pupil's waiting
+        // clock starts and stops at the moment the turn or duel changes hands.
+        this.service.trackWaiting(Date.now());
         await this.save();
         return result;
       } catch (error) {

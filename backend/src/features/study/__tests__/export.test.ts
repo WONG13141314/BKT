@@ -97,13 +97,15 @@ describe('the study data export', () => {
     const files = studyExportFiles({
       ...EMPTY,
       gamePlayers: [
-        { gameId: 'g1', turnOrder: 0, participantCode: 'P001', isBot: false, shadowOf: null, rank: 2, awayAtEnd: 'f' },
-        { gameId: 'g1', turnOrder: 1, participantCode: null, isBot: 't', shadowOf: 'P002', rank: 1, awayAtEnd: false },
+        { gameId: 'g1', turnOrder: 0, participantCode: 'P001', isBot: false, shadowOf: null, rank: 2, awayAtEnd: 'f',
+          waitTotalMs: '412000', waitLongestMs: 38000 },
+        { gameId: 'g1', turnOrder: 1, participantCode: null, isBot: 't', shadowOf: 'P002', rank: 1, awayAtEnd: false,
+          waitTotalMs: null, waitLongestMs: null },
       ],
     });
     const [pupil, bot] = parse(files['game_players.csv']);
-    expect(pupil).toMatchObject({ participantCode: 'P001', isBot: 'false', shadowOf: '' });
-    expect(bot).toMatchObject({ participantCode: '', isBot: 'true', shadowOf: 'P002', rank: '1' });
+    expect(pupil).toMatchObject({ participantCode: 'P001', isBot: 'false', shadowOf: '', waitTotalMs: '412000', waitLongestMs: '38000' });
+    expect(bot).toMatchObject({ participantCode: '', isBot: 'true', shadowOf: 'P002', rank: '1', waitTotalMs: '', waitLongestMs: '' });
   });
 
   it('zips every file with a README that counts the rows', () => {

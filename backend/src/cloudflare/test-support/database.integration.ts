@@ -470,6 +470,22 @@ describe('Cloudflare SQL against the existing PostgreSQL schema', () => {
       .toEqual([{ shadowOf: null }, { shadowOf: 'P002' }]);
   });
 
+  it('saves each pupil’s waiting time with the result, closing a wait still open at the end', async () => {
+    const { state, scores } = makeFinishedFixture();
+    const endedAt = new Date('2026-11-27T03:00:30Z');
+    state.players[0] = { ...state.players[0], waiting: { totalMs: 40_000, longestMs: 15_000, since: null } };
+    // Still waiting when the game ended: 20 s more, which is also the longest wait.
+    state.players[1] = { ...state.players[1], waiting: { totalMs: 30_000, longestMs: 12_000, since: endedAt.getTime() - 20_000 } };
+    state.players.push({ ...state.players[1], id: 'seat-3', playerId: 'bot_1', name: 'Bot Ali', isBot: true, waiting: undefined });
+    await persistence.persistGameResult({ state, scores, endedAt: endedAt.toISOString() });
+
+    expect((await postgres.query('SELECT "waitTotalMs", "waitLongestMs" FROM game_players ORDER BY "turnOrder"')).rows).toEqual([
+      { waitTotalMs: 40_000, waitLongestMs: 15_000 },
+      { waitTotalMs: 50_000, waitLongestMs: 20_000 },
+      { waitTotalMs: null, waitLongestMs: null },
+    ]);
+  });
+
   it('exports study data only: study games and the training round, never normal play', async () => {
     await postgres.query(`UPDATE players SET "participantCode" = 'P001', "groupCode" = 'G01', "yearGroup" = 5 WHERE id = 'db-player-1'`);
     await postgres.query(`INSERT INTO study_groups (code, session, "firstMode") VALUES ('G01', 1, 'SOLO')`);
@@ -496,6 +512,8 @@ describe('Cloudflare SQL against the existing PostgreSQL schema', () => {
     expect(rows.games.map((game) => game.id)).toEqual(['db-study-game']);
     expect(rows.gamePlayers).toHaveLength(2);
     expect(rows.gamePlayers.map((seat) => seat.shadowOf)).toEqual([null, 'P002']);
+    expect(rows.gamePlayers[0]).toHaveProperty('waitTotalMs');
+    expect(rows.gamePlayers[0]).toHaveProperty('waitLongestMs');
     // The training round (no game) and the study game, but not normal play.
     expect(rows.attempts.map((attempt) => attempt.context).sort()).toEqual(['SMART_BUY', 'WARMUP']);
     expect(rows.attempts.every((attempt) => attempt.participantCode === 'P001')).toBe(true);
