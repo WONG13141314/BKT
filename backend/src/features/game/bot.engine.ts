@@ -4,9 +4,10 @@ import type { GameState, MathChallenge, PlayerState } from './game.types';
 import {
   startRollPhase, buyPropertyFullPrice, startSmartBuyChallenge, processSmartBuyAnswer,
   skipBuy, submitDuelAnswer, acknowledgeCard, processCardChallengeAnswer,
-  startJailMathEscape, processJailEscapeAnswer, payBail, waitInJail, endTurn, getCurrentPlayer,
+  startJailMathEscape, processJailEscapeAnswer, payBail, waitInJail, endTurn, getCurrentPlayer, buildHouse,
 } from './game.engine';
 import { BAIL_COST } from './game.constants';
+import { getLevelUpCost, ownsFullColorGroup } from './board.config';
 import { predictCorrectProbability } from '../../bkt/bkt.engine';
 import { getAdjustedParams } from '../../bkt/bkt.selector';
 import { INITIAL_MASTERY } from '../../bkt/bkt.defaults';
@@ -96,6 +97,34 @@ export function submitBotDuelAnswers(state: GameState, now?: number): GameState 
   return next;
 }
 
+/**
+ * Cash a bot keeps after paying for a house, so building never leaves it
+ * short of the next rent. A free-house token needs no cash.
+ */
+export const BOT_BUILD_RESERVE = 100;
+
+/**
+ * Where this bot builds a house now, or null. Pupils may build on a full colour
+ * set, so bots do too: otherwise a classmate could raise their rents with a
+ * house while a computer opponent never could, and the two study modes would
+ * differ in more than who the opponents are. One house per step, so each one
+ * is seen arriving; the cheapest first, which keeps the most cash in hand.
+ */
+export function botBuildTarget(state: GameState): number | null {
+  if (state.turnPhase !== 'END_TURN') return null;
+  const player = getCurrentPlayer(state);
+  const options = state.properties
+    .filter((property) => {
+      const tile = state.tiles[property.tileIndex];
+      return !!tile && tile.type === 'PROPERTY' && !!tile.colorGroup
+        && property.ownerId === player.id && !property.isLeveledUp
+        && ownsFullColorGroup(player.properties, tile.colorGroup)
+        && (player.hasLevelUpToken || player.money - getLevelUpCost(tile) >= BOT_BUILD_RESERVE);
+    })
+    .sort((a, b) => getLevelUpCost(state.tiles[a.tileIndex]) - getLevelUpCost(state.tiles[b.tileIndex]));
+  return options[0]?.tileIndex ?? null;
+}
+
 function botJailDecision(player: PlayerState): 'math' | 'bail' | 'wait' {
   if (Math.random() < 0.7) return 'math';
   return player.money >= BAIL_COST ? 'bail' : 'wait';
@@ -116,7 +145,12 @@ export function getBotActionDelay(state: GameState): number | null {
     // then the table needs a moment to read it.
     case 'CARD_DRAW': return 5_000;
     case 'JAIL_DECISION': return 500;
-    case 'END_TURN': return state.duelState?.resolution ? 6_000 : 800;
+    case 'END_TURN': {
+      // A house the bot has just built stays in view for a moment before the turn moves on.
+      const event = state.pendingTileEvent;
+      if (event?.isLeveledUp && event.propertyOwner === getCurrentPlayer(state).id) return 1_200;
+      return state.duelState?.resolution ? 6_000 : 800;
+    }
     // Presentation completion and duel settlement have separate handlers.
     case 'MOVING':
     case 'MATH_DUEL':
@@ -172,7 +206,14 @@ export function executeBotStep(state: GameState): BotStep | null {
       return state.currentChallenge
         ? answered('jail_answer', processJailEscapeAnswer(state, answerAs(player, state.currentChallenge)))
         : null;
-    case 'END_TURN': return { state: endTurn(state), action: 'end_turn' };
+    case 'END_TURN': {
+      const target = botBuildTarget(state);
+      if (target !== null) {
+        const built = buildHouse(state, target);
+        if (built !== state) return { state: built, action: 'build_house' };
+      }
+      return { state: endTurn(state), action: 'end_turn' };
+    }
     default: return null;
   }
 }
