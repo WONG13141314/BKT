@@ -44,10 +44,10 @@ export function PlayerPanel({
           const badges = [
             player.isInJail && <span key="jail" className="badge badge--jail" title="In jail"><Lock size={11} /> Jail</span>,
             player.isBankrupt && <span key="bankrupt" className="badge badge--bankrupt">Bankrupt</span>,
-            player.streak >= 3 && <span key="streak" className="badge badge--streak" title="Correct answers in a row"><Flame size={11} /> {player.streak}</span>,
-            player.hasLevelUpToken && <span key="token" className="badge badge--token" title="Free house token"><Star size={11} /> Token</span>,
+            player.streak >= 3 && <span key="streak" className="badge badge--streak" title="Correct answers in a row"><Flame size={11} /> {player.streak} in a row</span>,
+            player.hasLevelUpToken && <span key="token" className="badge badge--token" title="Your next house is free"><Star size={11} /> Free house</span>,
             player.hasRentShield && <span key="shield" className="badge badge--shield" title="Rent shield"><Shield size={11} /> Shield</span>,
-            player.hasDiscountToken && <span key="discount" className="badge badge--discount" title="Discount card"><Tag size={11} /> -30%</span>,
+            player.hasDiscountToken && <span key="discount" className="badge badge--discount" title="30% off your next property"><Tag size={11} /> −30% card</span>,
           ].filter(Boolean);
 
           return (
@@ -70,9 +70,9 @@ export function PlayerPanel({
                 <span className="panel-player__line">
                   <MoneyCount playerId={player.id} value={player.money} />
                   <span className="panel-player__stats">
-                    <span title="Properties"><Building2 size={11} aria-hidden="true" /> {player.properties.length}<span className="sr-only"> properties</span></span>
+                    <span title="Properties owned"><Building2 size={11} aria-hidden="true" /> {player.properties.length} owned</span>
                     {/* Your own answers only: a table-wide tally ranks classmates by who got questions wrong. */}
-                    {isMe && <span title="Your correct answers"><CheckCircle2 size={11} aria-hidden="true" /> {player.totalCorrect}/{player.totalQuestions}<span className="sr-only"> correct</span></span>}
+                    {isMe && <span title="Your right answers"><CheckCircle2 size={11} aria-hidden="true" /> {player.totalCorrect}/{player.totalQuestions} right</span>}
                   </span>
                 </span>
                 {badges.length > 0 && <span className="panel-player__badges">{badges}</span>}

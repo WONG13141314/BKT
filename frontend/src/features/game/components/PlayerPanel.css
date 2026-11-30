@@ -145,9 +145,11 @@
 
 .panel-player__line {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  /* With no room beside the money, the counts move under it as one line. */
+  gap: 2px 8px;
 }
 
 .panel-player__money-wrap { display: inline-flex; }
@@ -176,6 +178,8 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  /* "2 owned" and "3/5 right" stay on one line each. */
+  white-space: nowrap;
 }
 
 .panel-player__badges {
@@ -252,4 +256,26 @@
   .panel-player__stats { display: none; }
   .panel-player__money { font-size: 0.8rem; }
   .panel-player__badges { display: none; }
+}
+
+/* Phones: four players and the round fit across the screen, so nobody is
+   hidden off the edge. Your own name is underlined in place of "You". */
+@media (max-width: 480px) {
+  .player-panel { gap: 3px; padding: 3px 1px; }
+  .panel-round { padding: 3px 5px; }
+  .panel-round__label { font-size: 0.5rem; }
+  .panel-round__value { font-size: 0.85rem; }
+  .panel-players { gap: 3px; }
+  .panel-player {
+    grid-template-columns: 20px auto;
+    gap: 3px;
+    padding: 3px 5px 3px 3px;
+    border-left-width: 3px;
+  }
+  .panel-player__token { width: 20px; height: 20px; border-width: 1.5px; }
+  .panel-player__token .token-icon { width: 18px; height: 18px; }
+  .panel-player__name-text { max-width: 8ch; font-size: 0.64rem; }
+  .panel-player__money { font-size: 0.68rem; }
+  .panel-player__you { display: none; }
+  .panel-player--me .panel-player__name-text { text-decoration: underline 2px; text-underline-offset: 2px; }
 }

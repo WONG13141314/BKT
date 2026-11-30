@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
+import { ChosenAnswerContext } from './chosenAnswer';
 import { ChallengeHint, ColumnQuestion as ColumnQuestionData, DigitCell, HintHighlight } from '../types/game.types';
 import { ChallengeTimer } from './ChallengeTimer';
 import { QuestionHelp, isHintHighlighted } from './QuestionHelp';
@@ -87,7 +88,10 @@ export function ColumnQuestion({
         </div>
 
         <div className="column-row column-bottom">
-          <span className="operation-symbol">{question.operation}</span>
+          <span className="operation-symbol">
+            {/* Drawn as a bar: the "−" character sat too low in this font, and "-" was too short. */}
+            {question.operation === '-' ? <span className="operation-minus" role="img" aria-label="minus" /> : question.operation}
+          </span>
           {renderCells(question.bottomCells, 'bottom')}
         </div>
 
@@ -100,7 +104,11 @@ export function ColumnQuestion({
       </div>
       </QuestionWindow>
 
-      {result ?? (
+      {result ? (
+        <ChosenAnswerContext.Provider value={selectedOption === null ? null : options[selectedOption] ?? null}>
+          {result}
+        </ChosenAnswerContext.Provider>
+      ) : (
         <>
           <QuestionHelp hint={hint} onRequestHint={onRequestHint} hintsRemaining={hintsRemaining}
             disabled={!!disabled || answered || expired} expiresAt={expiresAt} timeLimit={timeLimit} />

@@ -18,7 +18,22 @@ describe('GameOverScreen', () => {
     }} />);
     expect(screen.getByRole('heading', { name: /game over/i })).toBeVisible();
     expect(screen.getByRole('heading', { name: /my learning report/i })).toBeVisible();
-    expect(screen.getAllByText(/%/)).toHaveLength(5);
+    // Stars and words for each skill, not a raw percentage a child reads as a mark.
+    expect(screen.getAllByRole('img', { name: /of 3 stars/ })).toHaveLength(4);
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+    expect(screen.getByText('7 of 10')).toBeVisible();
+  });
+
+  it('says no questions came up instead of 0%, and gives a study pupil a Next button', () => {
+    render(<GameOverScreen scores={[]} exitLabel="Next" onExit={() => {}} masteryReport={{
+      playerId: 'p1', playerName: 'Aina', overallAccuracy: 0, totalCorrect: 0, totalQuestions: 0,
+      bestSkill: 'Addition', weakestSkill: 'Division',
+      skills: [{ skillName: 'Addition', mastery: 0.11, totalAttempts: 0, isMastered: false }],
+    }} />);
+    expect(screen.getByText('No questions came up for you this game.')).toBeVisible();
+    expect(screen.getByText('Not asked this game')).toBeVisible();
+    expect(screen.getByRole('button', { name: /next/i })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /exit/i })).not.toBeInTheDocument();
   });
 
   it('names every player who shares first place instead of a single winner', () => {

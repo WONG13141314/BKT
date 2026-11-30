@@ -5,7 +5,7 @@ import { ApiError } from '../../../shared/utils/api';
 import type { MathChallenge } from '../../game/types/game.types';
 import type { PublicPlayer } from '../../auth/types/auth.types';
 import { StudyEntryPage } from './StudyEntryPage';
-import { TrainingPage } from './TrainingPage';
+import { TRAINING_INTRO_KEY, TrainingPage } from './TrainingPage';
 import { StudySessionPage } from './StudySessionPage';
 import { studyService, type TrainingView } from '../study.service';
 import { authService } from '../../auth/services/auth.service';
@@ -120,10 +120,9 @@ describe('study card sign-in', () => {
     expect(playerContext.signOut).toHaveBeenCalled();
   });
 
-  it('offers the way back to the normal game', () => {
+  it('keeps a pupil on the study page: there is no way off it into normal play', () => {
     renderAt('/study');
-    fireEvent.click(screen.getByRole('button', { name: /i have no card/i }));
-    expect(screen.getByText('Normal game')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /i have no card/i })).not.toBeInTheDocument();
   });
 });
 
@@ -131,6 +130,21 @@ describe('training round', () => {
   beforeEach(() => {
     playerContext.player = participant;
     studyService.setScreenName('Aina');
+    // The intro is tested on its own below; these tests start at the questions.
+    sessionStorage.setItem(TRAINING_INTRO_KEY, participant.participantCode!);
+  });
+
+  it('explains the round first, and asks for no question until the pupil taps Start', async () => {
+    sessionStorage.removeItem(TRAINING_INTRO_KEY);
+    const show = vi.spyOn(studyService, 'showTraining').mockResolvedValue(view(0, question('q1')));
+    renderAt('/study/training');
+
+    expect(screen.getByText(/12 quick questions/i)).toBeInTheDocument();
+    expect(show).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /start/i }));
+    expect(await screen.findByText('Question 1 of 12')).toBeInTheDocument();
+    expect(show).toHaveBeenCalledTimes(1);
   });
 
   it('sends anyone without a study card to the sign-in', () => {

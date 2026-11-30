@@ -20,6 +20,8 @@ interface MathDuelProps {
   onContinue?: () => void;
   /** The property's colour band, when it has one. */
   tileColour?: string | null;
+  /** The owner has every space of this colour, which doubles the rent. */
+  fullSet?: boolean;
   /** A coin of the rent lands, for its clink. */
   onCoin?: () => void;
 }
@@ -41,6 +43,7 @@ export function MathDuel({
   answerResult,
   onContinue,
   tileColour,
+  fullSet = false,
   onCoin,
 }: MathDuelProps) {
   const resolved = duel.resolution;
@@ -129,6 +132,10 @@ export function MathDuel({
   let moneyLine = '';
   if (resolved) {
     if (resolved.shieldBlocked) moneyLine = `${visitorName}'s Rent Shield blocked the ${formatRM(resolved.shieldBlocked)} rent.`;
+    // A right answer that still costs money needs its reason, or it feels like a penalty.
+    else if (resolved.outcome === 'DRAW_BOTH' && resolved.rentPaid > 0 && resolved.rentPaid < duel.rentAmount) {
+      moneyLine = `Rent is halved: ${amVisitor ? 'you pay' : `${visitorName} pays`} ${formatRM(resolved.rentPaid)} instead of ${formatRM(duel.rentAmount)} to ${amOwner ? 'you' : ownerName}.`;
+    }
     else if (resolved.rentPaid > 0) moneyLine = `${pays} ${formatRM(resolved.rentPaid)} to ${amOwner ? 'you' : ownerName}.`;
     else moneyLine = `${pays} no rent.`;
   }
@@ -162,7 +169,7 @@ export function MathDuel({
         </header>
         <p className="duel-subtitle">
           {amVisitor ? 'You' : visitorName} landed on {amOwner ? 'your' : `${ownerName}'s`} {duel.tileName}.
-          {' '}Rent is {formatRM(duel.rentAmount)}.
+          {' '}Rent is {formatRM(duel.rentAmount)}{fullSet ? ' (×2 full set)' : ''}.
         </p>
 
         <div className="duel-faceoff">

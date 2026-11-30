@@ -124,4 +124,15 @@
 @media (max-width: 640px) {
   .audio-control { right: auto; left: 9px; top: auto; bottom: 9px; }
   .audio-control__panel { right: auto; left: 0; top: auto; bottom: 52px; }
+
+  /* Room under the last line of each scrolling page, so the button in the
+     corner never sits on top of it ("Not Aina?", the end of the report). */
+  .login-page,
+  .lobby-container,
+  .gameover-overlay,
+  .training-page,
+  .feedback-page,
+  .researcher-page {
+    padding-bottom: 64px !important;
+  }
 }

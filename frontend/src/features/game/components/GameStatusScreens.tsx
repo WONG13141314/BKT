@@ -75,6 +75,20 @@ export function LoadingGameScreen() {
   );
 }
 
+/** While the board is still being drawn, so the screen is never just empty green. */
+export function BoardSettingUp() {
+  return (
+    <DelayedFallback delayMs={350}>
+      <div className="game-opening" role="status" aria-live="polite">
+        <div className="game-opening__card">
+          <Loader2 size={26} className="icon-spin" aria-hidden="true" />
+          <h2>Setting up the board…</h2>
+        </div>
+      </div>
+    </DelayedFallback>
+  );
+}
+
 /** Opening: who goes first, while the table gets ready. */
 export function OpeningBanner({ firstPlayer, isMe, waiting }: { firstPlayer: Player; isMe: boolean; waiting: boolean }) {
   return (

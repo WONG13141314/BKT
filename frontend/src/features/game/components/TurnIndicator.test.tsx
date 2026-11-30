@@ -16,8 +16,8 @@ describe('getTurnStatus', () => {
   it('tells onlookers what the active player is doing', () => {
     const offer = { type: 'PROPERTY', tileIndex: 1, tileName: 'Tolak Lane' } as const;
     expect(getTurnStatus({ ...base, isMyTurn: false, turnPhase: 'SMART_BUY_CHALLENGE', pendingTileEvent: offer }))
-      .toBe('Answering for a bank offer on Tolak Lane');
-    expect(getTurnStatus({ ...base, isMyTurn: false, turnPhase: 'CARD_DRAW' })).toBe('Drawing a Challenge Card');
+      .toBe('Answering for 20% off Tolak Lane');
+    expect(getTurnStatus({ ...base, isMyTurn: false, turnPhase: 'CARD_DRAW' })).toBe('Reading a Challenge Card');
   });
 
   it('shows the walk while the piece moves', () => {

@@ -23,8 +23,8 @@ describe('PlayerPanel', () => {
     render(<PlayerPanel players={[seat('p1', 'Aina', 3, 5), seat('p2', 'Ben', 1, 4)]}
       currentPlayerIndex={0} myPlayerId="p1" round={2} maxRounds={12} />);
 
-    expect(screen.getByTitle('Your correct answers')).toHaveTextContent('3/5');
+    expect(screen.getByTitle('Your right answers')).toHaveTextContent('3/5 right');
     expect(screen.queryByText(/1\/4/)).not.toBeInTheDocument();
-    expect(screen.getAllByTitle('Properties')).toHaveLength(2);
+    expect(screen.getAllByTitle('Properties owned')).toHaveLength(2);
   });
 });

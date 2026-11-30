@@ -575,4 +575,7 @@ export interface MasteryReport {
   bestSkill: SkillName;
   weakestSkill: SkillName;
   overallAccuracy: number;        // totalCorrect / totalQuestions
+  /** Right answers and questions this match, so the report can say "3 of 6". */
+  totalCorrect: number;
+  totalQuestions: number;
 }

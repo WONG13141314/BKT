@@ -463,7 +463,7 @@ export function drawCardFace(card: { name: string; description: string; isMathCa
     context.textAlign = 'center';
     context.textBaseline = 'middle';
     context.font = `800 ${13 * k}px ${FONT}`;
-    context.fillText(card.isMathCard ? 'MATH CARD' : 'LUCK CARD', width / 2, 24 * k);
+    context.fillText('CHALLENGE CARD', width / 2, 24 * k);
     let size = 32 * k;
     const title = card.name.toUpperCase();
     context.font = `900 ${size}px Impact, ${FONT}`;

@@ -179,7 +179,10 @@
 }
 
 .input-group input:focus {
-  border-color: #e63946;
+  /* Yellow like the picked token: red read as an error before anything was typed. */
+  border-color: #000;
+  outline: 3px solid #ffbd19;
+  outline-offset: 0;
   background: #fff;
   box-shadow: inset 0px 0px 0px rgba(0,0,0,0);
 }
@@ -388,7 +391,8 @@
   transition: all 0.1s ease;
 }
 
-@media (max-height: 720px) and (min-width: 700px) {
+/* Laptop-height screens too (768 px), so the whole card fits without scrolling. */
+@media (max-height: 820px) and (min-width: 700px) {
   .login-card { max-width: 620px; }
   .login-header { gap: 0.2rem; }
   .login-logo { width: 44px; height: 44px; }

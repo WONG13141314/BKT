@@ -33,6 +33,11 @@ function share(): number {
  * sides of the card, then a handful of gold stars and coins burst from the
  * stamp and tumble down. A streak of three or more gets a second, bigger round.
  */
+/** Clear any confetti still falling, so a "Not quite" never shows the last right answer's party. */
+export function clearCelebration(): void {
+  confetti.reset();
+}
+
 export function celebrateCorrect(from: Element | null, streak = 0): void {
   if (!canCelebrate()) return;
   const box = from?.closest('.challenge-dialog, .duel-card-modal, .training-card')?.getBoundingClientRect()

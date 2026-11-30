@@ -46,6 +46,15 @@
   color: #000;
 }
 
+/* A minus as wide and as heavy as the "+" beside it. */
+.operation-minus {
+  display: block;
+  width: 0.62em;
+  height: 0.14em;
+  background: currentColor;
+  border-radius: 1px;
+}
+
 .digit-cell {
   display: inline-flex;
   align-items: center;

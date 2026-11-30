@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, IdCard, KeyRound, Loader2, UserRound } from 'lucide-react';
+import { ArrowRight, IdCard, KeyRound, Loader2, UserRound } from 'lucide-react';
 import { usePlayer } from '../../auth/PlayerContext';
 import { authService } from '../../auth/services/auth.service';
 import { studyService } from '../study.service';
@@ -140,11 +140,6 @@ export function StudyEntryPage() {
             <button type="submit" className="btn-primary btn-full" disabled={isBusy}>
               Start
               {isBusy ? <Loader2 size={16} className="icon-spin" /> : <ArrowRight size={16} />}
-            </button>
-
-            <button type="button" className="btn-back" onClick={() => navigate('/')}>
-              <ArrowLeft size={14} />
-              I have no card
             </button>
           </form>
         )}

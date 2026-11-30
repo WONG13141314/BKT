@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import { ApiError } from '../../../shared/utils/api';
 import { usePlayer } from '../../auth/PlayerContext';
 import { ColumnQuestion } from '../../game/components/ColumnQuestion';
@@ -10,6 +10,9 @@ import type { MathChallenge } from '../../game/types/game.types';
 import { toDeviceClock } from '../../game/utils/serverClock';
 import { studyService, type TrainingResult, type TrainingView } from '../study.service';
 import './StudyPages.css';
+
+/** Set once the pupil has read the intro, so a reload goes straight back to the questions. */
+export const TRAINING_INTRO_KEY = 'mm.training-intro-seen';
 
 /** A little after the time limit, so the server agrees the time is up. */
 const EXPIRY_SLACK_MS = 300;
@@ -29,6 +32,8 @@ export function TrainingPage() {
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState('');
   const answeredRef = useRef(false);
+  // The first question (and its clock) waits until the pupil has read what the round is.
+  const [started, setStarted] = useState(() => !!player?.participantCode && sessionStorage.getItem(TRAINING_INTRO_KEY) === player.participantCode);
 
   const show = useCallback(async () => {
     setIsBusy(true);
@@ -72,8 +77,8 @@ export function TrainingPage() {
 
   const isParticipant = !!player?.participantCode;
   useEffect(() => {
-    if (isParticipant) void show();
-  }, [isParticipant, show]);
+    if (isParticipant && started) void show();
+  }, [isParticipant, started, show]);
 
   // Time ran out with no answer chosen: tell the server, which records it.
   useEffect(() => {
@@ -85,6 +90,30 @@ export function TrainingPage() {
   }, [question, result, send]);
 
   if (!player?.participantCode) return <Navigate to="/study" replace />;
+
+  if (!started) {
+    const begin = () => {
+      sessionStorage.setItem(TRAINING_INTRO_KEY, player.participantCode!);
+      setStarted(true);
+    };
+    return (
+      <main className="training-page">
+        <section className="training-card training-card--done training-intro">
+          <h1 className="heading-display">Training round</h1>
+          <p>12 quick questions before you play.</p>
+          <ul className="training-intro__list">
+            <li>There is no score. Just try your best.</li>
+            <li>Each question has a timer.</li>
+            <li>Tap the answer you think is right.</li>
+          </ul>
+          <button type="button" className="training-next study-start" onClick={begin} autoFocus>
+            Start
+            <ArrowRight size={20} aria-hidden="true" />
+          </button>
+        </section>
+      </main>
+    );
+  }
 
   const total = view?.total ?? 12;
   const done = view?.done ?? 0;

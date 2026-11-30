@@ -16,19 +16,34 @@ function buying(offerPrice: number, hasDiscountToken: boolean): GameState {
 }
 
 describe('SpaceDetailsPanel purchase price', () => {
-  it('shows the discount-card price the Buy button charges, not the bank offer', () => {
+  it('shows the discount-card price the Buy button charges, not the 20% discount', () => {
     render(<SpaceDetailsPanel gameState={buying(96, true)} tileIndex={4} landed />);
-    expect(screen.getByText('Price with -30% card')).toBeVisible();
+    expect(screen.getByText('Price with −30% card')).toBeVisible();
     expect(screen.getByText('RM84')).toBeVisible();
     expect(screen.queryByText('RM96')).not.toBeInTheDocument();
   });
 
-  it('labels an approved bank offer, and the listed price otherwise', () => {
+  it('labels an approved discount, and the listed price otherwise', () => {
     const { rerender } = render(<SpaceDetailsPanel gameState={buying(96, false)} tileIndex={4} landed />);
-    expect(screen.getByText('Bank offer price')).toBeVisible();
+    expect(screen.getByText('Price with 20% off')).toBeVisible();
     expect(screen.getByText('RM96')).toBeVisible();
     rerender(<SpaceDetailsPanel gameState={buying(120, false)} tileIndex={4} landed />);
     expect(screen.getByText('Purchase price')).toBeVisible();
     expect(screen.getByText('RM120')).toBeVisible();
+  });
+
+  it('doubles the rent shown when the owner has every space of the colour, as the duel charges', () => {
+    const owned = (tileIndex: number) => ({ tileIndex, ownerId: 'p2', isLeveledUp: false });
+    const orange = { ...deed, index: 3, name: 'Tambah Nook' };
+    const state = {
+      ...buying(120, false), turnPhase: 'END_TURN', pendingTileEvent: null,
+      players: [{ id: 'p1' }, { id: 'p2', name: 'Bot Ali' }],
+      tiles: [...buying(120, false).tiles.slice(0, 3).map((tile) => ({ ...tile, colorGroup: null })), orange, deed],
+      properties: [owned(3), owned(4)],
+    } as unknown as GameState;
+    render(<SpaceDetailsPanel gameState={state} tileIndex={4} landed />);
+    expect(screen.getByText('×2 full set')).toBeVisible();
+    expect(screen.getByText('RM100')).toBeVisible();
+    expect(screen.getByText('RM160')).toBeVisible();
   });
 });

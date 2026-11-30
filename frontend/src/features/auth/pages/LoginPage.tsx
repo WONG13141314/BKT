@@ -273,7 +273,7 @@ export function LoginPage() {
                   type="text"
                   value={roomCode}
                   onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-                  placeholder="Enter 6-digit code"
+                  placeholder="e.g. T7K3W6"
                   maxLength={6}
                   className="code-input"
                 />

@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
+import { ChosenAnswerContext } from './chosenAnswer';
 import { ChallengeHint, DigitCell, HintHighlight, LongDivisionQuestion as LongDivisionQuestionData } from '../types/game.types';
 import { ChallengeTimer } from './ChallengeTimer';
 import { QuestionHelp, isHintHighlighted } from './QuestionHelp';
@@ -157,7 +158,11 @@ export function LongDivisionQuestion({
       </div>
       </QuestionWindow>
 
-      {result ?? (
+      {result ? (
+        <ChosenAnswerContext.Provider value={selectedOption === null ? null : options[selectedOption] ?? null}>
+          {result}
+        </ChosenAnswerContext.Provider>
+      ) : (
         <>
           <QuestionHelp hint={hint} onRequestHint={onRequestHint} hintsRemaining={hintsRemaining}
             disabled={!!disabled || answered || expired} expiresAt={expiresAt} timeLimit={timeLimit} />

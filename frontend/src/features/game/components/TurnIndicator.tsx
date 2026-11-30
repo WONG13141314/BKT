@@ -41,9 +41,9 @@ export function getTurnStatus({
     switch (turnPhase) {
       case 'ROLL_PHASE': return 'Roll the dice';
       case 'MOVING': return routeLabel ?? 'Moving your token';
-      case 'BUY_DECISION': return `${space} · offer, buy or skip`;
-      case 'SMART_BUY_CHALLENGE': return `Answer for the bank offer on ${space}`;
-      case 'CARD_DRAW': return 'Draw your Challenge Card';
+      case 'BUY_DECISION': return `${space} · buy it or skip`;
+      case 'SMART_BUY_CHALLENGE': return `Answer for 20% off ${space}`;
+      case 'CARD_DRAW': return 'Read your Challenge Card';
       case 'CARD_MATH_CHALLENGE': return 'Answer the Challenge Card';
       case 'JAIL_DECISION': return `In ${spaceName ?? 'jail'} · choose how to leave`;
       case 'JAIL_CHALLENGE': return 'Answer to escape';
@@ -57,8 +57,8 @@ export function getTurnStatus({
     case 'ROLL_PHASE': return 'Getting ready to roll';
     case 'MOVING': return routeLabel ?? 'Moving';
     case 'BUY_DECISION': return `Deciding whether to buy ${space}`;
-    case 'SMART_BUY_CHALLENGE': return `Answering for a bank offer on ${space}`;
-    case 'CARD_DRAW': return 'Drawing a Challenge Card';
+    case 'SMART_BUY_CHALLENGE': return `Answering for 20% off ${space}`;
+    case 'CARD_DRAW': return 'Reading a Challenge Card';
     case 'CARD_MATH_CHALLENGE': return 'Answering a Challenge Card question';
     case 'JAIL_DECISION': return `In ${spaceName ?? 'jail'} · deciding how to leave`;
     case 'JAIL_CHALLENGE': return 'Answering to escape jail';

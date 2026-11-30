@@ -252,7 +252,7 @@ function describeEffect(effect: CardEffect): string {
     case 'MOVE_BACKWARD': return `Move back ${effect.spaces} spaces.`;
     case 'GO_TO_JAIL': return 'Go to Jail!';
     case 'COLLECT_FROM_EACH': return `Collected ${formatRM(effect.amount)} from each player!`;
-    case 'FREE_LEVEL_UP_TOKEN': return 'Free Level Up token!';
+    case 'FREE_LEVEL_UP_TOKEN': return 'Your next house is free!';
     case 'RENT_SHIELD': return 'Rent Shield activated!';
     case 'DISCOUNT_TOKEN': return `${effect.percent}% discount on next purchase!`;
     case 'STEAL_FROM_RICHEST': return `Stole ${formatRM(effect.amount)} from the richest player!`;

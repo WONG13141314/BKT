@@ -1,7 +1,8 @@
 import { ArrowRight, Coins, Lightbulb } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
+import { ChosenAnswerContext } from './chosenAnswer';
 import type { AnswerResult } from '../types/game.types';
-import { celebrateCorrect } from './celebrate';
+import { celebrateCorrect, clearCelebration } from './celebrate';
 import './AnswerFeedback.css';
 
 interface Props {
@@ -19,6 +20,7 @@ interface Props {
  * the card's maths window above it, in green.
  */
 export function AnswerFeedback({ result, onContinue, continueLabel = 'Continue', continueDisabled, inDuel }: Props) {
+  const chosen = useContext(ChosenAnswerContext);
   const tone = result.isCorrect ? 'right' : result.timedOut ? 'late' : 'wrong';
   const outcome = result.isCorrect ? 'Correct' : result.timedOut ? "Time's up" : 'Not quite';
   const streak = result.streakCount ?? 0;
@@ -26,13 +28,16 @@ export function AnswerFeedback({ result, onContinue, continueLabel = 'Continue',
     ? streak >= 3 ? `${streak} right in a row. You are on fire!` : streak === 2 ? 'Two right in a row!' : 'Great maths!'
     : result.timedOut
       ? 'The clock won this time.'
-      : 'Good try! Look at the green answer above.';
+      : chosen && chosen !== result.correctAnswer
+        ? `Good try! You chose ${chosen}.`
+        : 'Good try! Look at the green answer above.';
   const reward = result.reward && result.reward.type !== 'NONE' ? result.reward.description : '';
 
   // A right answer gets real confetti, once, as the stamp lands.
   const stampRef = useRef<HTMLHeadingElement>(null);
   const celebrated = useRef<object | null>(null);
   useEffect(() => {
+    if (!result.isCorrect) clearCelebration();
     if (!result.isCorrect || inDuel || celebrated.current === result) return;
     celebrated.current = result;
     const timer = window.setTimeout(() => celebrateCorrect(stampRef.current, streak), 140);

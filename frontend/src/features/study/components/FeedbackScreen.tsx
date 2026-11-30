@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import {
   studyService, type FeedbackForm, type PlayAgain, type Preference, type SkillRating,
@@ -50,12 +50,14 @@ interface ChoiceProps<T extends string> {
   options: Array<[T, string]>;
   value: T | null;
   onChange: (value: T) => void;
+  /** Outlined in red after the pupil tried to finish without it. */
+  missing?: boolean;
 }
 
 /** A question with a few word answers, one of which is picked. */
-function Choice<T extends string>({ legend, options, value, onChange }: ChoiceProps<T>) {
+function Choice<T extends string>({ legend, options, value, onChange, missing = false }: ChoiceProps<T>) {
   return (
-    <fieldset className="feedback-question">
+    <fieldset className={`feedback-question${missing ? ' is-missing' : ''}`}>
       <legend>{legend}</legend>
       <div className="feedback-choices" role="radiogroup" aria-label={legend}>
         {options.map(([option, label]) => (
@@ -88,12 +90,23 @@ export function FeedbackScreen({ form, onDone }: Props) {
   const [preference, setPreference] = useState<Preference | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState('');
+  /** Set once the pupil taps Done too early, to mark what is still unanswered. */
+  const [showMissing, setShowMissing] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   const complete = enjoy.every((face) => face !== null) && playAgain !== null &&
     form.skills.every((skill) => ratings[skill]) && (!form.askPreference || preference !== null);
 
   const submit = async () => {
-    if (!complete || isBusy) return;
+    if (isBusy) return;
+    if (!complete) {
+      // Show which answers are missing and bring the first one into view.
+      setShowMissing(true);
+      window.requestAnimationFrame(() => {
+        bodyRef.current?.querySelector('.is-missing')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      return;
+    }
     setIsBusy(true);
     setError('');
     try {
@@ -122,9 +135,10 @@ export function FeedbackScreen({ form, onDone }: Props) {
           <p>Tap the face that fits. There are no right or wrong answers.</p>
         </header>
 
-        <div className="feedback-body">
+        <div className="feedback-body" ref={bodyRef}>
           {FEEDBACK_ITEMS.map((item, index) => (
-            <fieldset key={item} className="feedback-question">
+            <fieldset key={item}
+              className={`feedback-question${showMissing && enjoy[index] === null ? ' is-missing' : ''}`}>
               <legend>{item}</legend>
               <div className="feedback-faces" role="radiogroup" aria-label={item}>
                 {FACES.map((face) => (
@@ -143,23 +157,31 @@ export function FeedbackScreen({ form, onDone }: Props) {
             </fieldset>
           ))}
 
-          <Choice legend="Would you play this again?" options={PLAY_AGAIN} value={playAgain} onChange={setPlayAgain} />
+          <Choice legend="Would you play this again?" options={PLAY_AGAIN} value={playAgain} onChange={setPlayAgain}
+            missing={showMissing && playAgain === null} />
 
           {form.skills.map((skill) => (
             <Choice key={skill} legend={`How were the ${skill} questions?`} options={RATINGS}
-              value={ratings[skill] ?? null}
+              value={ratings[skill] ?? null} missing={showMissing && !ratings[skill]}
               onChange={(value) => setRatings((current) => ({ ...current, [skill]: value }))} />
           ))}
 
           {form.askPreference && (
-            <Choice legend="Which did you like more?" options={PREFERENCES} value={preference} onChange={setPreference} />
+            <Choice legend="Which did you like more?" options={PREFERENCES} value={preference} onChange={setPreference}
+              missing={showMissing && preference === null} />
           )}
         </div>
 
         <footer className="feedback-footer">
           {error && <p className="feedback-error" role="alert">{error}</p>}
-          {!complete && <p className="feedback-hint">Answer every question to carry on.</p>}
-          <button type="button" className="feedback-done" onClick={() => void submit()} disabled={!complete || isBusy}>
+          {!complete && (
+            <p className={`feedback-hint${showMissing ? ' feedback-hint--missing' : ''}`} role={showMissing ? 'alert' : undefined}>
+              {showMissing ? 'Please answer the questions marked in red.' : 'Answer every question to carry on.'}
+            </p>
+          )}
+          {/* Not `disabled`: a tap while answers are missing shows which ones. */}
+          <button type="button" className={`feedback-done${complete ? '' : ' is-locked'}`} onClick={() => void submit()}
+            aria-disabled={!complete} disabled={isBusy}>
             {error ? 'Try again' : 'Done'}
             {isBusy ? <Loader2 size={18} className="icon-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
           </button>

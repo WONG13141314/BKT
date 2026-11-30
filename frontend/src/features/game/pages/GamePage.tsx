@@ -17,6 +17,7 @@ import { MoneyFlights } from '../components/money/MoneyFlights';
 import { GameActionDock } from '../components/GameActionDock';
 import { ChallengeDialog } from '../components/ChallengeDialog';
 import { COLOR_GROUP_PRESENTATION } from '../config/board.presentation';
+import { ownsFullSet } from '../utils/fullSet';
 import { AnswerFeedback } from '../components/AnswerFeedback';
 import {
   ChallengeLoading,
@@ -24,6 +25,7 @@ import {
   LoadingGameScreen,
   MissingRoomScreen,
   OpeningBanner,
+  BoardSettingUp,
   ReconnectNotice,
   SeatRecoveryScreen,
 } from '../components/GameStatusScreens';
@@ -455,6 +457,7 @@ export function GamePage() {
         masteryReport={masteryReport}
         // A study pupil goes back to their session page, which shows the next step.
         onExit={() => navigate(player?.participantCode ? '/study/session' : '/')}
+        exitLabel={player?.participantCode ? 'Next' : undefined}
       />
     );
   }
@@ -531,6 +534,13 @@ export function GamePage() {
           <TableFeed entries={activity} players={gameState.players} />
         </div>
 
+        {/* Tall phones: the last few moves fill the space under the board while no deed is open. */}
+        {!showDetails && (
+          <div className="hud-feed">
+            <TableFeed entries={activity.slice(0, 3)} players={gameState.players} />
+          </div>
+        )}
+
         {showDetails && (
           <div className="hud-details">
             <SpaceDetailsPanel
@@ -576,6 +586,7 @@ export function GamePage() {
           questionSlot={duelChallenge ? renderDuelQuestion(duelChallenge) : null}
           answerResult={duelAnswerResult}
           tileColour={COLOR_GROUP_PRESENTATION[gameState.tiles[duel.tileIndex]?.colorGroup ?? ''] ?? null}
+          fullSet={ownsFullSet(gameState, duel.owner.playerId, duel.tileIndex)}
           onContinue={isMyTurn && isConnected ? handleDuelContinue : undefined}
           onCoin={() => playSound('coin')}
         />
@@ -609,6 +620,8 @@ export function GamePage() {
           onDone={emitCardAck}
         />
       )}
+
+      {!boardReady && <BoardSettingUp />}
 
       {/* Opening: who goes first, while the table gets ready. */}
       {boardReady && gameState.opening && currentPlayer && (

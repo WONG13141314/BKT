@@ -65,7 +65,7 @@ export function StudySessionPage() {
       <>
         <Hourglass size={44} aria-hidden="true" />
         <h1 className="heading-display">Well done, {name}!</h1>
-        <p className="training-wait">Please wait for your teacher</p>
+        <p className="training-wait">Please wait for your teacher.</p>
       </>
     );
   } else if (step.step === 'WAIT_GROUP') {
@@ -73,7 +73,8 @@ export function StudySessionPage() {
       <>
         <Hourglass size={44} aria-hidden="true" />
         <h1 className="heading-display">Waiting for your group</h1>
-        <p>{step.ready} of {step.size} are ready.</p>
+        <p>{step.ready} of {step.size} {step.ready === 1 ? 'is' : 'are'} ready.</p>
+        <p className="training-wait">The game starts when everyone has finished training.</p>
         <ol className="study-dots" aria-hidden="true">
           {Array.from({ length: step.size }, (_, index) => (
             <li key={index} className={index < step.ready ? 'is-ready' : ''} />
@@ -87,6 +88,7 @@ export function StudySessionPage() {
         <PartyPopper size={44} aria-hidden="true" />
         <h1 className="heading-display">All done!</h1>
         <p>Thank you for playing, {name}.</p>
+        <p className="training-wait">Please tell your teacher you have finished.</p>
       </>
     );
   } else {

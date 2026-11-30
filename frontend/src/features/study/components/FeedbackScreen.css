@@ -199,17 +199,31 @@
   cursor: pointer;
 }
 
-.feedback-done:active:not(:disabled) {
+.feedback-done:active:not(:disabled):not(.is-locked) {
   transform: translate(4px, 4px);
   box-shadow: none;
 }
 
-.feedback-done:disabled {
+.feedback-done:disabled,
+.feedback-done.is-locked {
   background: #bdbdbd;
   color: #444;
   box-shadow: none;
   cursor: not-allowed;
 }
+
+/* A question still unanswered after the pupil tapped Done. */
+.feedback-question.is-missing {
+  margin: 0 -0.5rem;
+  padding: 0.5rem 0.5rem 0.9rem;
+  border: 3px solid #e63946;
+  border-radius: 8px;
+  background: #fff2f2;
+}
+
+.feedback-question.is-missing legend { color: #b3261e; }
+
+.feedback-hint--missing { color: #b3261e; }
 
 @media (max-width: 420px) {
   .feedback-choice { font-size: 0.95rem; }

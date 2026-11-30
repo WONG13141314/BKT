@@ -177,6 +177,21 @@
   }
 }
 
+/* The narrow copy of the table feed: only on tall phones, where the board
+   leaves room between itself and the buttons. */
+.hud-feed { display: none; }
+
+@media (max-width: 640px) and (orientation: portrait) and (min-height: 780px) {
+  .game-hud .hud-feed {
+    display: block;
+    flex: none;
+    margin: 0 var(--hud-gap);
+    pointer-events: auto;
+  }
+
+  .game-hud .hud-feed .table-feed { display: block; }
+}
+
 @keyframes hud-rise-in {
   from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }

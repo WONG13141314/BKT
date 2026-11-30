@@ -1,5 +1,5 @@
 import { FinalScore, MasteryReport, formatRM } from '../types/game.types';
-import { Trophy, Medal, Award, LogOut, RotateCcw } from 'lucide-react';
+import { Trophy, Medal, Award, LogOut, RotateCcw, ArrowRight } from 'lucide-react';
 import { LearningReport } from './LearningReport';
 import { TokenIcon } from './TokenIcon';
 import './GameOverScreen.css';
@@ -9,6 +9,8 @@ interface GameOverScreenProps {
   masteryReport?: MasteryReport | null;
   onPlayAgain?: () => void;
   onExit?: () => void;
+  /** A study pupil's next step is another game, not leaving: "Next". */
+  exitLabel?: string;
 }
 
 const RANK_CONFIG: Record<number, { icon: React.ReactNode; className: string }> = {
@@ -17,7 +19,7 @@ const RANK_CONFIG: Record<number, { icon: React.ReactNode; className: string }> 
   3: { icon: <Award size={18} />, className: 'rank--bronze' },
 };
 
-export function GameOverScreen({ scores, masteryReport, onPlayAgain, onExit }: GameOverScreenProps) {
+export function GameOverScreen({ scores, masteryReport, onPlayAgain, onExit, exitLabel }: GameOverScreenProps) {
   const sortedScores = [...scores].sort((a, b) => a.rank - b.rank);
   // Equal net worth shares first place, so there can be more than one winner.
   const winners = sortedScores.filter((score) => score.rank === 1);
@@ -118,9 +120,8 @@ export function GameOverScreen({ scores, masteryReport, onPlayAgain, onExit }: G
               </button>
             )}
             {onExit && (
-              <button className="gameover-btn gameover-btn--secondary" onClick={onExit}>
-                <LogOut size={16} />
-                Exit
+              <button className={`gameover-btn ${exitLabel ? 'gameover-btn--primary' : 'gameover-btn--secondary'}`} onClick={onExit}>
+                {exitLabel ? <>{exitLabel}<ArrowRight size={16} /></> : <><LogOut size={16} />Exit</>}
               </button>
             )}
           </div>

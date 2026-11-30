@@ -22,7 +22,7 @@ export function CardReveal({ card, drawerName, isDrawer, onDone }: Props) {
         <header className={`card-reveal__header card-reveal__header--${kind}`}>
           <span className="card-reveal__icon" aria-hidden="true">{card.isMathCard ? '🧮' : '🎲'}</span>
           <div>
-            <small>{card.isMathCard ? 'Math card' : 'Luck card'}</small>
+            <small>Challenge Card</small>
             <h3 id="card-reveal-title">{card.name}</h3>
           </div>
         </header>

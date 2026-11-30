@@ -54,6 +54,7 @@ export function ResearcherPage() {
 
   const addParticipants = (event: React.FormEvent) => {
     event.preventDefault();
+    if (!window.confirm(`Add ${count} new participant${count === 1 ? '' : 's'} in Year ${yearGroup}? Each one gets a code and a card.`)) return;
     void run(async () => {
       const created = await studyService.createParticipants(count, yearGroup);
       return `${created.participants.length} participants added.`;
@@ -78,7 +79,13 @@ export function ResearcherPage() {
     return `Study data downloaded: ${link.download}`;
   });
 
-  const move = (participantCode: string, groupCode: string) => void run(async () => {
+  const move = (participantCode: string, groupCode: string) => {
+    const to = groupCode || 'no group';
+    if (!window.confirm(`Move ${participantCode} to ${to}? The move is kept on record.`)) return;
+    void runMove(participantCode, groupCode);
+  };
+
+  const runMove = (participantCode: string, groupCode: string) => void run(async () => {
     await studyService.moveParticipant(participantCode, groupCode || null);
     return `${participantCode} moved to ${groupCode || 'no group'}. The move is on record.`;
   });
@@ -99,6 +106,8 @@ export function ResearcherPage() {
   }
 
   const participants = overview?.participants ?? [];
+  // Printed on each card, so a pupil knows where to go: this site's study page.
+  const studyAddress = `${window.location.host}/study`;
   const groups = overview?.groups ?? [];
   const ungrouped = participants.filter((pupil) => !pupil.groupCode).length;
 
@@ -200,6 +209,7 @@ export function ResearcherPage() {
             <span className="researcher-card__label">4 letters</span>
             <strong>{pupil.accessKey}</strong>
             <span className="researcher-card__group">{pupil.groupCode ? `Group ${pupil.groupCode}` : ''}</span>
+            <span className="researcher-card__how">Go to <b>{studyAddress}</b> and type your card code, the 4 letters and your name.</span>
           </div>
         ))}
       </section>

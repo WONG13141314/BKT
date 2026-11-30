@@ -5,7 +5,9 @@ export function buildWorkedFeedback(challenge: MathChallenge): string {
   const { questionData, skillName } = challenge;
 
   if (questionData.type === 'column') {
-    return `${skillName}: ${questionData.topNumber} ${questionData.operation} ${questionData.bottomNumber} = ${questionData.answer}.`;
+    // A printed minus sign (−), as in the hints, not the short hyphen stored in the data.
+    const sign = questionData.operation === '-' ? '−' : questionData.operation;
+    return `${skillName}: ${questionData.topNumber} ${sign} ${questionData.bottomNumber} = ${questionData.answer}.`;
   }
 
   const remainder = questionData.remainder > 0 ? ` remainder ${questionData.remainder}` : '';

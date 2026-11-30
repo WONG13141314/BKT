@@ -62,16 +62,33 @@ describe('feedback screen', () => {
   it('keeps Done locked until every question has an answer', () => {
     render(<FeedbackScreen form={form()} onDone={vi.fn()} />);
     const done = screen.getByRole('button', { name: /done/i });
-    expect(done).toBeDisabled();
+    expect(done).toHaveAttribute('aria-disabled', 'true');
 
     [5, 4, 3, 5].forEach((face, index) => tapFace(index, face));
     pick('Would you play this again?', 'Yes');
     pick('How were the Addition questions?', 'Just right');
-    expect(done).toBeDisabled();
+    expect(done).toHaveAttribute('aria-disabled', 'true');
 
     pick('How were the Division questions?', 'Too hard');
-    expect(done).toBeEnabled();
+    expect(done).toHaveAttribute('aria-disabled', 'false');
     expect(screen.queryByText(/answer every question/i)).not.toBeInTheDocument();
+  });
+
+  it('marks the unanswered questions in red when Done is tapped too early, and sends nothing', () => {
+    const send = vi.spyOn(studyService, 'sendFeedback');
+    render(<FeedbackScreen form={form()} onDone={vi.fn()} />);
+    [5, 4, 3, 5].forEach((face, index) => tapFace(index, face));
+    pick('Would you play this again?', 'Yes');
+
+    fireEvent.click(screen.getByRole('button', { name: /done/i }));
+
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Please answer the questions marked in red.');
+    const missing = [...document.querySelectorAll('.feedback-question.is-missing legend')].map((legend) => legend.textContent);
+    expect(missing).toEqual(['How were the Addition questions?', 'How were the Division questions?']);
+
+    pick('How were the Addition questions?', 'Just right');
+    expect(document.querySelectorAll('.feedback-question.is-missing')).toHaveLength(1);
   });
 
   it('lets a pupil change a face before sending', () => {
@@ -104,7 +121,7 @@ describe('feedback screen', () => {
     const send = vi.spyOn(studyService, 'sendFeedback').mockResolvedValue({ saved: true });
     render(<FeedbackScreen form={form({ skills: [], askPreference: true })} onDone={vi.fn()} />);
     answerEverything([]);
-    expect(screen.getByRole('button', { name: /done/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /done/i })).toHaveAttribute('aria-disabled', 'true');
     pick('Which did you like more?', 'With classmates');
 
     fireEvent.click(screen.getByRole('button', { name: /done/i }));

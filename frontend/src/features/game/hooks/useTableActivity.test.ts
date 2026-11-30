@@ -59,7 +59,7 @@ describe('describeStateChange', () => {
 
 describe('describeAnswer', () => {
   it('names the kind of question and the outcome', () => {
-    expect(describeAnswer({ name: 'Mei' }, 'SMART_BUY', { isCorrect: true }).text).toBe('Mei answered a bank offer correctly');
+    expect(describeAnswer({ name: 'Mei' }, 'SMART_BUY', { isCorrect: true }).text).toBe('Mei answered a discount question correctly');
     expect(describeAnswer({ name: 'Mei' }, 'JAIL_ESCAPE', { isCorrect: false, timedOut: true }).text).toBe('Mei ran out of time on a jail escape');
   });
 });

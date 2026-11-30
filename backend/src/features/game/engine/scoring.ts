@@ -67,5 +67,7 @@ export function generateMasteryReport(player: PlayerState): MasteryReport {
     bestSkill: ranked[0].skillName,
     weakestSkill: ranked[ranked.length - 1].skillName,
     overallAccuracy: player.totalQuestions > 0 ? player.totalCorrect / player.totalQuestions : 0,
+    totalCorrect: player.totalCorrect,
+    totalQuestions: player.totalQuestions,
   };
 }

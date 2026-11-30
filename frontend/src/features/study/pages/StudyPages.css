@@ -170,6 +170,19 @@
   cursor: not-allowed;
 }
 
+/* ---- Before the first question ---- */
+
+.training-intro__list {
+  margin: 0.5rem 0 0;
+  padding: 0.75rem 1rem 0.75rem 2rem;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  text-align: left;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
 /* ---- Finished ---- */
 
 .training-card--done {

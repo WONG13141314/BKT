@@ -40,9 +40,11 @@
 .money-coin--small { width: 19px; height: 19px; }
 .money-coin--small .money-coin__face { font-size: 0.4rem; border-width: 1.5px; }
 
+/* Squeezed thin and back, so it looks like turning over without the back
+   showing "RM" mirrored, as a full rotateY did. */
 @keyframes money-coin-turn {
-  from { transform: rotateY(0deg); }
-  to { transform: rotateY(360deg); }
+  0%, 100% { transform: scaleX(1); }
+  50% { transform: scaleX(0.12); }
 }
 
 /* A Monopoly-money banknote: a pastel note with a printed frame and its value. */

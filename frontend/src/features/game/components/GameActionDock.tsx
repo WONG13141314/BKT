@@ -3,6 +3,7 @@ import type { GameState, Player } from '../types/game.types';
 import { formatRM, GAME_CONSTANTS } from '../types/game.types';
 import { usePhaseCountdown } from '../hooks/usePhaseCountdown';
 import { purchaseQuote } from '../utils/purchasePrice';
+import { ownsFullSet } from '../utils/fullSet';
 import './GameActionDock.css';
 
 export interface GameActionDockProps {
@@ -48,21 +49,25 @@ export function GameActionDock({
 
   const phase = state.turnPhase;
   const pending = state.pendingTileEvent;
-  const selected = state.tiles[selectedTile];
-  const selectedProperty = state.properties.find((property) => property.tileIndex === selectedTile);
-  const groupTiles = selected?.colorGroup
-    ? state.tiles.filter((tile) => tile.colorGroup === selected.colorGroup).map((tile) => tile.index)
-    : [];
-  const ownsGroup = !!currentPlayer && groupTiles.length > 0 && groupTiles.every((tileIndex) =>
-    state.properties.find((property) => property.tileIndex === tileIndex)?.ownerId === currentPlayer.id
-  );
-  const canBuild = phase === 'END_TURN'
-    && selected?.type === 'PROPERTY'
-    && selectedProperty?.ownerId === currentPlayer?.id
-    && selectedProperty?.isLeveledUp === false
-    && ownsGroup
-    && !!currentPlayer
-    && (currentPlayer.hasLevelUpToken || currentPlayer.money >= selected.buildCost);
+  /** A house can go on this space now: the player's, no house yet, whole colour owned, affordable. */
+  const canBuildOn = (tileIndex: number) => {
+    const tile = state.tiles[tileIndex];
+    const property = state.properties.find((item) => item.tileIndex === tileIndex);
+    return phase === 'END_TURN'
+      && !!currentPlayer
+      && tile?.type === 'PROPERTY'
+      && property?.ownerId === currentPlayer.id
+      && property.isLeveledUp === false
+      && ownsFullSet(state, currentPlayer.id, tileIndex)
+      && (currentPlayer.hasLevelUpToken || currentPlayer.money >= tile.buildCost);
+  };
+  // The space the player picked on the board, or else the first one they can build on,
+  // so the button shows without having to know to tap a property first.
+  const buildTile = canBuildOn(selectedTile)
+    ? selectedTile
+    : state.tiles.find((tile) => canBuildOn(tile.index))?.index ?? null;
+  const selected = buildTile === null ? null : state.tiles[buildTile];
+  const canBuild = buildTile !== null;
 
   if (phase === 'ROLL_PHASE') {
     return (
@@ -88,7 +93,7 @@ export function GameActionDock({
           disabled={(currentPlayer?.money ?? 0) < price}
         >
           <DollarSign size={17} aria-hidden="true" />
-          {pending.bankOfferApproved ? 'Accept Offer' : 'Buy Property'} · {formatRM(price)}
+          {pending.bankOfferApproved ? 'Buy with 20% Off' : 'Buy Property'} · {formatRM(price)}
         </button>
         <button className="action-btn action-btn--ghost" onClick={onSkipBuy}>Skip Purchase</button>
         <DeadlineNote seconds={secondsLeft} action="Skips the purchase" />
@@ -131,9 +136,9 @@ export function GameActionDock({
     return (
       <div className="game-action-dock" id="game-actions" aria-label="End turn actions">
         {canBuild && (
-          <button className="action-btn action-btn--secondary" onClick={() => onBuild(selectedTile)}>
+          <button className="action-btn action-btn--secondary" onClick={() => onBuild(buildTile)}>
             <House size={17} aria-hidden="true" />
-            Build House ({currentPlayer?.hasLevelUpToken ? 'Free token' : formatRM(selected.buildCost)})
+            Build House on {selected!.name} ({currentPlayer?.hasLevelUpToken ? 'Free' : formatRM(selected!.buildCost)})
           </button>
         )}
         <button className="action-btn action-btn--end" onClick={onEndTurn} disabled={isHoldingDuelResult}>

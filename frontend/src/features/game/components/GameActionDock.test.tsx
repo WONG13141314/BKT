@@ -81,6 +81,6 @@ describe('GameActionDock', () => {
     } as unknown as GameState;
     render(<GameActionDock state={offer} currentPlayer={{ id: 'p1', money: 800, hasDiscountToken: true } as Player}
       isMyTurn selectedTile={0} isBoardAnimating={false} isHoldingDuelResult={false} {...callbacks} />);
-    expect(screen.getByRole('button', { name: /accept offer/i })).toHaveTextContent('RM84');
+    expect(screen.getByRole('button', { name: /buy with 20% off/i })).toHaveTextContent('RM84');
   });
 });

@@ -13,7 +13,7 @@ export interface ActivityEntry {
 export const ACTIVITY_LIMIT = 5;
 
 const CONTEXT_LABELS: Record<string, string> = {
-  SMART_BUY: 'bank offer',
+  SMART_BUY: 'discount question',
   CHALLENGE_CARD: 'Challenge Card',
   JAIL_ESCAPE: 'jail escape',
   MATH_DUEL: 'Math Duel',

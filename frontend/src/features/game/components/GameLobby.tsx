@@ -33,6 +33,9 @@ function lobbySeatStorageKey(playerId: string): string {
   return `mm.lobby-seat.${playerId}`;
 }
 
+/** How long a full study room waits before starting by itself. */
+const STUDY_AUTO_START_SECONDS = 10;
+
 export function GameLobby() {
   const { socket, isConnected, connectSocket } = useSocket();
   const navigate = useNavigate();
@@ -46,6 +49,11 @@ export function GameLobby() {
   const terminalRecoveryRef = useRef(false);
   const previousRoomRef = useRef<RoomState | null>(null);
   const announcedRoomRef = useRef<string | null>(null);
+  /** Study rooms: the room this pupil said "ready" in, and the room already started. */
+  const readiedRoomRef = useRef<string | null>(null);
+  const startedRoomRef = useRef<string | null>(null);
+  /** Seconds before a full study room starts by itself; null while it cannot start. */
+  const [autoStartIn, setAutoStartIn] = useState<number | null>(null);
   const { play } = useAudio();
   useAudioScene('lobby');
 
@@ -179,7 +187,11 @@ export function GameLobby() {
   }, [socket, navigate, myId, play]);
 
   const toggleReady = () => { if (socket) socket.emit('room:ready'); };
-  const startGame = () => { if (socket) socket.emit('room:start'); };
+  const startGame = () => {
+    if (!socket) return;
+    if (room) startedRoomRef.current = room.code;
+    socket.emit('room:start');
+  };
   const returnToLanding = () => {
     terminalRecoveryRef.current = false;
     bootstrapRef.current = null;
@@ -219,6 +231,33 @@ export function GameLobby() {
   const canStart = room
     ? allHumansReady && (isStudyRoom ? room.players.length === room.maxPlayers : room.players.length >= 2)
     : false;
+  const amReady = !!room?.players.find((seat) => seat.id === myId)?.isReady;
+
+  // A study pupil who joins the group's room is ready at once: there is nothing
+  // to decide, so a "Ready Up" tap would only be one more thing to miss.
+  useEffect(() => {
+    if (!socket || !room || !isStudyRoom || isHost || room.status !== 'waiting' || amReady) return;
+    if (readiedRoomRef.current === room.code) return;
+    readiedRoomRef.current = room.code;
+    socket.emit('room:ready');
+  }, [socket, room, isStudyRoom, isHost, amReady]);
+
+  // Once every seat of a study room is filled, it starts by itself after a short
+  // count, which leaves time to pick a token. "Start Game" still starts it at once.
+  const studyRoomReady = isStudyRoom && isHost && canStart && room?.status === 'waiting';
+  useEffect(() => {
+    if (!studyRoomReady) { setAutoStartIn(null); return; }
+    setAutoStartIn(STUDY_AUTO_START_SECONDS);
+    const timer = window.setInterval(() => {
+      setAutoStartIn((left) => (left === null ? null : Math.max(0, left - 1)));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [studyRoomReady]);
+  useEffect(() => {
+    if (autoStartIn !== 0 || !socket || !room || startedRoomRef.current === room.code) return;
+    startedRoomRef.current = room.code;
+    socket.emit('room:start');
+  }, [autoStartIn, socket, room]);
 
   if (!room && !error) {
     return (
@@ -292,7 +331,7 @@ export function GameLobby() {
               <div className="player-details">
                 <span className="player-name">
                   {player.name}
-                  {player.id === room!.hostId && (
+                  {player.id === room!.hostId && !isStudyRoom && (
                     <span className="host-badge"><Crown size={12} /> Host</span>
                   )}
                   {player.id === myId && <span className="you-badge">You</span>}
@@ -386,14 +425,17 @@ export function GameLobby() {
 
         {/* Actions */}
         <div className="lobby-actions">
-          {isHost ? (
+          {isStudyRoom && !isHost ? (
+            <p className="start-hint">You are ready. The game starts when your whole group is here.</p>
+          ) : isHost ? (
             <button
               className={`btn-start btn-full ${canStart ? '' : 'disabled'}`}
               onClick={startGame}
               disabled={!canStart}
             >
               <Gamepad2 size={18} />
-              Start Game
+              {/* A full study room counts down on the button itself, where it is always in view. */}
+              {autoStartIn !== null ? `Starting in ${autoStartIn}s` : 'Start Game'}
             </button>
           ) : (
             <button className="btn-ready btn-full" onClick={toggleReady}>
@@ -404,10 +446,13 @@ export function GameLobby() {
               )}
             </button>
           )}
-          <button className="btn-leave" onClick={leaveRoom}>
-            <LogOut size={14} />
-            Leave Room
-          </button>
+          {/* A study pupil stays: the teacher sorts out any problem. */}
+          {!isStudyRoom && (
+            <button className="btn-leave" onClick={leaveRoom}>
+              <LogOut size={14} />
+              Leave Room
+            </button>
+          )}
         </div>
 
         {/* Start condition hint */}

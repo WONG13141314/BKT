@@ -378,6 +378,9 @@ export interface MasteryReport {
   bestSkill: SkillName;
   weakestSkill: SkillName;
   overallAccuracy: number;
+  /** Absent from reports sent before the counts were added. */
+  totalCorrect?: number;
+  totalQuestions?: number;
 }
 
 // ---- Currency Helper ----

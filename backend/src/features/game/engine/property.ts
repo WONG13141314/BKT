@@ -166,8 +166,8 @@ export function processSmartBuyAnswer(
   const finalPrice = isCorrect ? discountedPrice : fullPrice;
 
   const reward: RewardResult = isCorrect
-    ? { type: 'DISCOUNT', value: SMART_BUY_DISCOUNT * 100, description: `Bank offer approved! You may buy for ${formatRM(discountedPrice)} instead of ${formatRM(fullPrice)}.` }
-    : { type: 'NONE', value: 0, description: `The bank keeps the listed price of ${formatRM(fullPrice)}.` };
+    ? { type: 'DISCOUNT', value: SMART_BUY_DISCOUNT * 100, description: `20% off! You can buy it for ${formatRM(discountedPrice)} instead of ${formatRM(fullPrice)}.` }
+    : { type: 'NONE', value: 0, description: `No discount this time. The price stays ${formatRM(fullPrice)}.` };
 
   // Return to the deed decision. A player who cannot afford the offer can
   // simply decline it, leaving the property available on a later landing.

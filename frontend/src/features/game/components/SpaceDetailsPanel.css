@@ -57,6 +57,8 @@
 .space-details__facts div { display: flex; justify-content: space-between; gap: .5rem; padding: .45rem 0; border-bottom: 1px solid #e3e0d4; }
 .space-details__facts dt { font-size: .72rem; }
 .space-details__facts dd { margin: 0; font-weight: 900; }
+/* Rent doubled because the owner has every space of this colour. */
+.space-details__full-set { display: inline-block; margin-left: .35rem; padding: 0 .3rem; background: #ffbd19; border: 1.5px solid #000; border-radius: 4px; font-size: .6rem; font-weight: 900; text-transform: uppercase; vertical-align: 1px; }
 
 .space-details__house { margin-top: .75rem; padding: .55rem; display: flex; align-items: center; gap: .7rem; background: #eeeae0; border: 2px solid #000; border-radius: 8px; }
 .space-details__house.is-built { background: #d8f3dc; }
