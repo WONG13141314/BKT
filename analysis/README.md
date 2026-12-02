@@ -12,7 +12,6 @@ Each follows the plan in Chapter 3 of the dissertation.
 | `analysis/rq1_suitability.py` | #20 | RQ1: share of pupils within 60–85% right, sensitivity analyses, year groups, skills, challenge ratings |
 | `analysis/rq2_engagement.R` | #21 | RQ2: linear mixed model of engagement by mode (lmerTest), checks, ordinal model, play again, preference, waiting/hints/wins, Speed Duel equivalence check (TOST) |
 | `analysis/rq3_prediction.py` | #22 | RQ3: replay check, pyBKT refit (standard and per tier), 5-fold CV by pupil, AUC/RMSE, pupil bootstrap, selection check; sensitivity with rapid guesses left out |
-| `backend/src/simulation/teacherSheet.ts` | #23 | Printable teacher review sheet: sample questions per skill and tier, and the questionnaire |
 | `backend/src/simulation/syntheticStudy.ts` | — | A synthetic study export (test data, not pupils) to try every script before the real study |
 | `analysis/tests/test_pipeline.py` | — | Runs every script on synthetic data and checks the results |
 
@@ -34,7 +33,6 @@ Python 3.11+, R 4.3+ and Node 20+.
 npm run simulate                       # about 6 minutes; analysis/output/simulation/simulation-summary.md
 python analysis/sim_recovery.py        # about 20 minutes; analysis/output/simulation/recovery-summary.md
 python analysis/sim_speed_duel.py      # about 5 minutes; analysis/output/simulation/speed-duel-summary.md
-npm run teacher-sheet --workspace=backend   # analysis/output/teacher-review-sheet.html, print it
 npm run analysis:check                 # every script on synthetic data, about 1.5 minutes
 ```
 

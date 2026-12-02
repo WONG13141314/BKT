@@ -1,7 +1,7 @@
 """End-to-end check of every analysis script, on synthetic data.
 
 Builds a small simulation and a synthetic study export (the same format as the
-researcher's download), then runs the RQ1, RQ2, RQ3, recovery and teacher-sheet
+researcher's download), then runs the RQ1, RQ2, RQ3, recovery and Speed Duel
 scripts on them and checks the key results. Takes about five minutes.
 
 Run:  python analysis/tests/test_pipeline.py      (or: npm run analysis:check)
@@ -118,13 +118,6 @@ class AnalysisPipeline(unittest.TestCase):
         summary = (out / "speed-duel-summary.md").read_text(encoding="utf-8")
         self.assertIn("Vs own usual time + class factor (the game)", summary)
         self.assertIn("Does guessing fast pay?", summary)
-
-    def test_teacher_sheet(self) -> None:
-        out = self.tmp / "sheet.html"
-        run(NPX, "tsx", "src/simulation/teacherSheet.ts", "--out", str(out), cwd=BACKEND)
-        html = out.read_text(encoding="utf-8")
-        self.assertEqual(html.count('class="card"'), 36)
-        self.assertIn("I enjoyed playing this game very much.", html)
 
 
 if __name__ == "__main__":

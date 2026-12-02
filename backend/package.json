@@ -15,8 +15,7 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "simulate": "tsx src/simulation/simulate.ts --out ../analysis/output/simulation",
-    "synthetic-export": "tsx src/simulation/syntheticStudy.ts --out ../analysis/output/synthetic-export",
-    "teacher-sheet": "tsx src/simulation/teacherSheet.ts --out ../analysis/output/teacher-review-sheet.html"
+    "synthetic-export": "tsx src/simulation/syntheticStudy.ts --out ../analysis/output/synthetic-export"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
