@@ -23,7 +23,9 @@
     "deploy:cloudflare": "npm run deploy",
     "test:e2e": "npm run test:e2e --workspace=frontend",
     "test:cloudflare": "npm run build:cloudflare && node --test scripts/cloudflare.integration.test.mjs",
-    "dev:cloudflare:test": "npm run build:cloudflare && node scripts/cloudflare-test-runtime.mjs"
+    "dev:cloudflare:test": "npm run build:cloudflare && node scripts/cloudflare-test-runtime.mjs",
+    "simulate": "npm run simulate --workspace=backend",
+    "analysis:check": "python analysis/tests/test_pipeline.py"
   },
   "engines": {
     "node": ">=22.14.0"

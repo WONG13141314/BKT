@@ -1,7 +1,7 @@
 // Creating a new match: seats, starting money, board and card deck.
 
 import { randomUUID } from 'crypto';
-import { GameState, PlayerState, ShadowOf } from '../game.types';
+import { GameState, PlayerState, ShadowOf, SpeedBase } from '../game.types';
 import { PLAYER_TOKENS, type PlayerToken } from '../game.tokens';
 import { SKILL_NAMES, STARTING_MONEY, MAX_ROUNDS } from '../game.constants';
 import { BOARD_TILES, initializeProperties } from '../board.config';
@@ -34,6 +34,8 @@ export interface GamePlayerSeed {
   attemptPriors?: Record<string, number>;
   /** A shadow bot in a single-player study game: the classmate it copies. */
   shadow?: ShadowOf;
+  /** Study games: where this player's Speed Duel usual time starts. */
+  speedBase?: SpeedBase;
 }
 
 export function initializeGameState(
@@ -77,6 +79,7 @@ export function initializeGameState(
     isBot: p.isBot ?? false,
     botDifficulty: p.botDifficulty,
     ...(p.isBot && p.shadow ? { shadow: p.shadow } : {}),
+    ...(p.speedBase ? { speedBase: p.speedBase } : {}),
   }));
 
   // Sort by order
@@ -107,6 +110,8 @@ export function initializeGameState(
     challengeCardIndex: 0,
     gameStartTime: Date.now(),
     isFinalRound: false,
+    // Every new game, free play and study, uses the Speed Duel.
     ...(study ? { study } : {}),
+    duelRules: 'speed' as const,
   };
 }

@@ -61,14 +61,14 @@ export function processJailEscapeAnswer(
 ): { newState: GameState; result: AnswerResult } {
   const player = getCurrentPlayer(state);
   const challenge = state.currentChallenge!;
-  const { isCorrect, timedOut } = answerEvidence(challenge, selectedIndex, receivedAt);
+  const { isCorrect, timedOut, timeMs } = answerEvidence(challenge, selectedIndex, receivedAt);
 
   const { newMastery, previousMastery } = updatePlayerMastery(
     player, challenge.skillName as SkillName, isCorrect, challenge.difficulty, timedOut,
     challenge.hintRequestedAt !== undefined
   );
 
-  let updatedPlayers = updatePlayerAfterAnswer(state, isCorrect, challenge, newMastery, timedOut);
+  let updatedPlayers = updatePlayerAfterAnswer(state, isCorrect, challenge, newMastery, timedOut, timeMs);
   const newJailTurns = player.jailTurns + 1;
 
   if (isCorrect || newJailTurns >= MAX_JAIL_TURNS) {

@@ -92,6 +92,9 @@ export function buildAttemptData(
         timeFromStartMs: challenge.hintRequestedAt === undefined
           ? null : Math.max(0, challenge.hintRequestedAt - challenge.startedAt),
       },
+      // A Speed Duel answer: the usual time, speed ratio, coins and who won.
+      // Kept with the question, like the timing policy, so no table changes.
+      ...(record.speedDuel ? { speedDuel: record.speedDuel } : {}),
     },
     correctAnswer: challenge.options[challenge.correctIndex] ?? '',
     // Null is explicit no-answer evidence. Flag it rather than dropping it: a

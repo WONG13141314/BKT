@@ -172,7 +172,7 @@ describe('study participants', () => {
     const token = jwt.sign({ playerId: `synthetic-${card.participantCode}` }, env.JWT_SECRET);
     const answers = {
       gameRef: 'db-game-1', itemsVersion: 'placeholder-v1', enjoy: [5, 4, 4, 5],
-      playAgain: 'YES', ratings: { Addition: 'JUST_RIGHT' }, preference: null,
+      playAgain: 'YES', ratings: { Overall: 'JUST_RIGHT' }, preference: null,
     };
 
     const saved = await handleApiRequest(request('/api/study/feedback', 'POST', answers, token), env, database);

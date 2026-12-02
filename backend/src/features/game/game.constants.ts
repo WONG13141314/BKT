@@ -37,6 +37,15 @@ export const DISCOUNT_TOKEN_RATE = 0.30;       // Discount card: 30% off the lis
 export const LANDLORD_BONUS = 15;              // Bank pays the owner for a correct defence
 export const DUEL_DRAW_RENT_RATIO = 0.50;      // Both correct → challenger pays half
 
+// ---- Speed Duel (every new game; the rule above is kept for games saved before it) ----
+//
+// Speed is measured against each player's own usual time, not the other
+// player's: the self-referenced scoring of Maris & van der Maas (2012), made
+// personal so a quick and a slower pupil have the same chance.
+export const SPEED_COIN_MAX = 30;              // Most speed coins one answer can win or lose
+export const SPEED_USUAL_SHARE = 0.4;          // Free play's starting "usual time": 40% of the time limit
+export const SPEED_PRIOR_WEIGHT = 3;           // How many answers the starting guess is worth
+
 // ---- Pacing ----
 
 export const MAX_ROUNDS = 12;                  // 12 turns per player

@@ -68,13 +68,30 @@ function answerAs(player: PlayerState, challenge: MathChallenge): number {
 }
 
 /**
+ * In a Speed Duel an ordinary bot (or an away learner's autopilot) takes
+ * between half and one and a half times its usual time, so it is sometimes
+ * quicker than usual and sometimes slower, like a person. Stable per question.
+ */
+export function speedDuelBotDelayMs(usualMs: number, challenge: Pick<MathChallenge, 'id' | 'timeLimit'>): number {
+  const spread = 0.5 + pickFor(challenge.id, 1_000) / 1_000;
+  return Math.round(Math.min(Math.max(usualMs * spread, 1_000), challenge.timeLimit * 1_000 - 1_000));
+}
+
+/**
  * When a bot duellist's answer is due. A shadow bot answers at its own pace
- * from the moment the duel question appeared; an ordinary bot answers when the
+ * from the moment the duel question appeared; in a Speed Duel an ordinary bot
+ * answers around its usual time; otherwise an ordinary bot answers when the
  * duel timer fires (null).
  */
-export function botDuelAnswerDueAt(player: PlayerState | undefined, challenge: MathChallenge): number | null {
-  const delay = shadowAnswerDelayMs(player, challenge);
+export function botDuelAnswerDueAt(player: PlayerState | undefined, challenge: MathChallenge, usualMs?: number): number | null {
+  const delay = shadowAnswerDelayMs(player, challenge)
+    ?? (usualMs !== undefined ? speedDuelBotDelayMs(usualMs, challenge) : null);
   return delay === null ? null : challenge.startedAt + delay;
+}
+
+/** A duellist's usual time in a Speed Duel; undefined in a classic duel. */
+export function duelUsualMs(duel: NonNullable<GameState['duelState']>, side: 'challenger' | 'owner'): number | undefined {
+  return duel.speed ? (side === 'challenger' ? duel.speed.challengerUsualMs : duel.speed.ownerUsualMs) : undefined;
 }
 
 /**
@@ -86,11 +103,12 @@ export function submitBotDuelAnswers(state: GameState, now?: number): GameState 
   const duel = state.duelState;
   if (!duel || duel.resolution) return state;
   let next = state;
-  for (const side of [duel.challenger, duel.owner]) {
+  for (const key of ['challenger', 'owner'] as const) {
+    const side = duel[key];
     if (side.selectedIndex !== null || side.timedOut) continue;
     const player = next.players.find((candidate) => candidate.id === side.playerId);
     if (!player || !isBotControlled(player)) continue;
-    const due = botDuelAnswerDueAt(player, side.challenge);
+    const due = botDuelAnswerDueAt(player, side.challenge, duelUsualMs(duel, key));
     if (now !== undefined && due !== null && due > now) continue;
     next = submitDuelAnswer(next, side.playerId, answerAs(player, side.challenge));
   }

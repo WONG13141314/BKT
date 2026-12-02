@@ -118,6 +118,15 @@ export interface PlayerState {
   autopilot?: boolean;
   /** "Help me start" cues used this match; server-only so hint use stays private. */
   hintsUsed?: number;
+  /**
+   * Speed Duel: how this player's answer times compare with their starting
+   * usual time (sum of log ratios, and how many answers). Learnt from their own
+   * unhinted, in-time answers.
+   */
+  speedLogSum?: number;
+  speedAnswers?: number;
+  /** Study games: where this player's usual time starts (see engine/speed.ts). Absent in free play. */
+  speedBase?: SpeedBase;
   /** Pupils only: how long they have waited for others this match. Server-only. */
   waiting?: WaitingClock;
 }
@@ -347,6 +356,26 @@ export interface DuelSide {
 
 export type DuelOutcome = 'CHALLENGER_WINS' | 'OWNER_WINS' | 'DRAW_BOTH' | 'DRAW_NEITHER';
 
+/** A study player's starting usual time: their training median, and a factor per tier. */
+export interface SpeedBase {
+  trainingMedianMs: number;
+  tierFactor: Record<1 | 2 | 3, number>;
+}
+
+/** Speed Duel: each duellist's usual answer time, fixed when the duel starts. */
+export interface DuelSpeed {
+  challengerUsualMs: number;
+  ownerUsualMs: number;
+}
+
+/** Speed Duel: how one duellist did against their own usual time. */
+export interface DuelSpeedResult {
+  /** Answer time ÷ usual time (below 1 is quicker than usual); null if time ran out. */
+  ratio: number | null;
+  /** Speed coins won (+) or lost (−), paid by or to the bank. */
+  coins: number;
+}
+
 export interface DuelState {
   tileIndex: number;
   tileName: string;
@@ -356,6 +385,8 @@ export interface DuelState {
   owner: DuelSide;
   startedAt: number;
   resolution: DuelResolution | null;
+  /** Present only in a Speed Duel (free play). */
+  speed?: DuelSpeed;
 }
 
 export interface DuelResolution {
@@ -367,6 +398,10 @@ export interface DuelResolution {
   headline: string;
   /** Rent a challenger's Rent Shield cancelled after the duel; absent when unused. */
   shieldBlocked?: number;
+  /** Speed Duel only: each side's speed and coins. */
+  speed?: { challenger: DuelSpeedResult; owner: DuelSpeedResult };
+  /** Speed Duel only: both were right, and speed picked the winner. */
+  decidedBySpeed?: boolean;
 }
 
 /** Client-safe duel: each side's question is redacted, and only their own is sent. */
@@ -386,6 +421,7 @@ export interface PublicDuelState {
   challenger: PublicDuelSide;
   owner: PublicDuelSide;
   resolution: DuelResolution | null;
+  speed?: DuelSpeed;
 }
 
 // ---- Answer Result ----
@@ -528,6 +564,11 @@ export interface GameState {
   endReason?: GameEndReason;
   /** Present only on a study game. Server-only; never sent to browsers. */
   study?: StudySettings;
+  /**
+   * 'speed': Math Duels use the Speed Duel rules (every new game, free play and
+   * study). Absent (classic rules) only in games saved before Speed Duel.
+   */
+  duelRules?: 'speed';
   /** Set by socket deadline handling once the current phase has an expiry. */
   phaseDeadline?: number | null;
   /** Server-only phase marker that prevents an expiry from leaking into a new phase. */

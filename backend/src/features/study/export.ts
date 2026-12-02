@@ -82,17 +82,18 @@ const COLUMNS = {
   attempts: ['attemptId', 'participantCode', 'gameId', 'context', 'skill', 'difficulty', 'regroupings', 'isCorrect',
     'timedOut', 'hintLevel', 'isIndependent', 'selectedAnswer', 'correctAnswer', 'timeMs', 'timeLimitSeconds',
     'pMasteryBefore', 'pMasteryAfter', 'predictedPCorrect', 'opportunityIndex', 'answeredAt', 'contentVersion',
-    'bktParamsVersion', 'questionJson'],
+    'bktParamsVersion', 'duelResult', 'speedUsualMs', 'speedRatio', 'speedCoins', 'questionJson'],
   snapshots: ['participantCode', ...SKILL_NAMES.map((s) => `mastery_${s}`), ...SKILL_NAMES.map((s) => `attempts_${s}`),
     'responseTimesMs', 'createdAt'],
   feedback: ['participantCode', 'gameId', 'mode', 'orderPosition', 'itemsVersion', 'enjoy1', 'enjoy2', 'enjoy3',
-    'enjoy4', 'engagementScore', 'playAgain', 'preference', ...SKILL_NAMES.map((s) => `rating_${s}`), 'createdAt'],
+    'enjoy4', 'engagementScore', 'playAgain', 'preference', 'difficultyRating', 'createdAt'],
 } as const;
 
 function attemptRow(row: Row): Row {
   const question = json<Record<string, unknown>>(row.questionData) ?? {};
-  const { contentVersion, bktParamsVersion, timingPolicy, hintUsage: _hints, ...shown } = question as Record<string, unknown> & {
+  const { contentVersion, bktParamsVersion, timingPolicy, hintUsage: _hints, speedDuel, ...shown } = question as Record<string, unknown> & {
     timingPolicy?: { timeLimitSeconds?: number };
+    speedDuel?: { usualMs?: number; ratio?: number | null; coins?: number; result?: string };
   };
   const timedOut = bool(row.timedOut);
   const hintLevel = num(row.hintLevel) ?? 0;
@@ -120,6 +121,10 @@ function attemptRow(row: Row): Row {
     answeredAt: time(row.answeredAt),
     contentVersion: text(contentVersion),
     bktParamsVersion: text(bktParamsVersion),
+    duelResult: text(speedDuel?.result),
+    speedUsualMs: num(speedDuel?.usualMs),
+    speedRatio: num(speedDuel?.ratio),
+    speedCoins: num(speedDuel?.coins),
     questionJson: JSON.stringify(shown),
   };
 }
@@ -152,7 +157,7 @@ function feedbackRow(row: Row): Row {
     engagementScore: complete ? (items as number[]).reduce((sum, item) => sum + item, 0) / 4 : null,
     playAgain: text(row.playAgain),
     preference: text(row.preference),
-    ...Object.fromEntries(SKILL_NAMES.map((s) => [`rating_${s}`, ratings[s] ?? null])),
+    difficultyRating: ratings.Overall ?? null,
     createdAt: time(row.createdAt),
   };
 }
@@ -213,13 +218,17 @@ export function studyExportReadme(exportedAt: Date, files: Record<string, string
     `attempts.csv      (${count('attempts.csv')} rows)  each answer. gameId is empty for the training round (context`,
     '                  WARMUP). isIndependent = no timeout and no hint: the evidence used for RQ1 and RQ3.',
     '                  predictedPCorrect was logged BEFORE the answer and the mastery update.',
-    '                  opportunityIndex counts independent answers per pupil and skill.',
+    '                  opportunityIndex numbers this pupil\'s answers on the skill, from 1, counting every',
+    '                  answer (hinted and timed-out ones too); isIndependent marks the evidence.',
+    '                  Speed Duel answers only: duelResult (WON / LOST / DRAW for this pupil), speedUsualMs',
+    '                  (their usual time for the question), speedRatio (timeMs / speedUsualMs; below 1 =',
+    '                  quicker than usual; empty if time ran out) and speedCoins (won or lost, RM).',
     '                  questionJson is the question as shown (operands, missing part).',
     `snapshots.csv     (${count('snapshots.csv')} rows)  mastery and answer counts after the training round, per skill,`,
     '                  and the 12 training answer times (ms, separated by ;).',
     `feedback.csv      (${count('feedback.csv')} rows)  the screen after each study game: enjoy1-4 (1-5 faces),`,
     '                  engagementScore = their mean (RQ2), playAgain, preference (second game only),',
-    '                  and the challenge rating for each skill asked (RQ1).',
+    '                  and difficultyRating: how hard the game\'s questions felt (RQ1; empty if none were asked).',
     '',
   ].join('\r\n');
 }

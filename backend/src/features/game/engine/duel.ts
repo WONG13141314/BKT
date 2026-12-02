@@ -4,6 +4,7 @@ import { GameState, PlayerState, TileConfig, DuelState, DuelSide, DuelOutcome, D
 import { SkillName, LANDLORD_BONUS, DUEL_DRAW_RENT_RATIO, formatRM } from '../game.constants';
 import { selectChallenge } from '../../../bkt/bkt.selector';
 import { answerAcceptedUntil, answerEvidence, applyAnswerToPlayer, updatePlayerInList, updatePlayerMastery } from './players';
+import { duelSpeedResult, rememberAnswerSpeed, usualAnswerMs } from './speed';
 
 // ---- MATH DUEL ----
 
@@ -19,7 +20,9 @@ export function buildDuel(
   challenger: PlayerState,
   owner: PlayerState,
   tile: TileConfig,
-  rent: number
+  rent: number,
+  /** Free play: Speed Duel rules (each side's usual time is fixed now). */
+  speedDuel = false
 ): DuelState {
   const startedAt = Date.now();
 
@@ -46,14 +49,21 @@ export function buildDuel(
     newMastery: null,
   });
 
+  const challengerSide = side(challenger);
+  const ownerSide = side(owner);
+
   return {
     tileIndex: tile.index,
     tileName: tile.name,
     rentAmount: rent,
-    challenger: side(challenger),
-    owner: side(owner),
+    challenger: challengerSide,
+    owner: ownerSide,
     startedAt,
     resolution: null,
+    ...(speedDuel ? { speed: {
+      challengerUsualMs: usualAnswerMs(challenger, challengerSide.challenge),
+      ownerUsualMs: usualAnswerMs(owner, ownerSide.challenge),
+    } } : {}),
   };
 }
 
@@ -137,6 +147,8 @@ export function expireDuelSides(state: GameState, now: number = Date.now()): Gam
 /**
  * Settle the duel and move the money.
  *
+ * Classic rules (games saved before Speed Duel):
+ *
  * | | Owner correct | Owner wrong |
  * |---|---|---|
  * | **Challenger correct** | draw — half rent | challenger wins — no rent |
@@ -148,6 +160,12 @@ export function expireDuelSides(state: GameState, now: number = Date.now()): Gam
  * the same reason.
  *
  * Any side that has not answered when time runs out counts as wrong.
+ *
+ * Speed Duel (every new game) changes two things. When both are right, the one who
+ * beat their own usual time by more wins outright (a dead heat is still half
+ * rent). And each side wins or loses speed coins from the bank (see
+ * `duelSpeedResult`): a slow wrong answer costs no coins, so a struggling child
+ * is still never punished twice for the same answer.
  */
 export function resolveDuel(state: GameState): {
   newState: GameState;
@@ -159,10 +177,30 @@ export function resolveDuel(state: GameState): {
   const challengerCorrect = duel.challenger.isCorrect === true;
   const ownerCorrect = duel.owner.isCorrect === true;
 
+  const answered = (side: DuelSide) => ({
+    isCorrect: side.isCorrect === true,
+    timedOut: side.timedOut === true || side.selectedIndex === null,
+    timeMs: side.timeMs,
+  });
+  const speed = duel.speed ? {
+    challenger: duelSpeedResult(answered(duel.challenger), duel.speed.challengerUsualMs),
+    owner: duelSpeedResult(answered(duel.owner), duel.speed.ownerUsualMs),
+  } : null;
+  const quicker = speed && challengerCorrect && ownerCorrect && speed.challenger.ratio !== null && speed.owner.ratio !== null
+    && speed.challenger.ratio !== speed.owner.ratio
+    ? (speed.challenger.ratio < speed.owner.ratio ? 'challenger' : 'owner')
+    : null;
+
   let outcome: DuelOutcome;
   let rentPaid: number;
 
-  if (challengerCorrect && ownerCorrect) {
+  if (quicker === 'challenger') {
+    outcome = 'CHALLENGER_WINS';
+    rentPaid = 0;
+  } else if (quicker === 'owner') {
+    outcome = 'OWNER_WINS';
+    rentPaid = duel.rentAmount;
+  } else if (challengerCorrect && ownerCorrect) {
     outcome = 'DRAW_BOTH';
     rentPaid = Math.floor(duel.rentAmount * DUEL_DRAW_RENT_RATIO);
   } else if (challengerCorrect) {
@@ -177,7 +215,9 @@ export function resolveDuel(state: GameState): {
   }
 
   const landlordBonus = ownerCorrect ? LANDLORD_BONUS : 0;
-  const headline = duelHeadline(outcome, rentPaid, duel.rentAmount, landlordBonus);
+  const headline = quicker
+    ? speedHeadline(quicker, duel.rentAmount, landlordBonus)
+    : duelHeadline(outcome, rentPaid, duel.rentAmount, landlordBonus);
 
   // The shield is spent only when it actually blocks a payment, so winning the
   // duel outright keeps it for a later rent.
@@ -195,6 +235,8 @@ export function resolveDuel(state: GameState): {
     ownerCorrect,
     headline: shieldBlocked > 0 ? `${headline} Rent Shield blocked the ${formatRM(shieldBlocked)} payment.` : headline,
     ...(shieldBlocked > 0 ? { shieldBlocked } : {}),
+    ...(speed ? { speed } : {}),
+    ...(quicker ? { decidedBySpeed: true } : {}),
   };
 
   // Apply both players' BKT updates, recording each transition on its side so
@@ -216,6 +258,10 @@ export function resolveDuel(state: GameState): {
       ...p,
       ...applyAnswerToPlayer(p, side.challenge.skillName, correct, newMastery, timedOut,
         side.challenge.hintRequestedAt !== undefined),
+      ...(duel.speed ? rememberAnswerSpeed(p, {
+        timeMs: side.timeMs, question: side.challenge, timedOut,
+        hinted: side.challenge.hintRequestedAt !== undefined,
+      }) : {}),
     }));
 
     // An unanswered side is graded wrong, and says so explicitly.
@@ -230,9 +276,9 @@ export function resolveDuel(state: GameState): {
 
   players = players.map((p, idx) => {
     if (idx === challengerIdx) {
-      return { ...p, money: p.money - rentPaid, hasRentShield: shieldBlocked > 0 ? false : p.hasRentShield };
+      return { ...p, money: p.money - rentPaid + (speed?.challenger.coins ?? 0), hasRentShield: shieldBlocked > 0 ? false : p.hasRentShield };
     }
-    if (idx === ownerIdx) return { ...p, money: p.money + rentPaid + landlordBonus };
+    if (idx === ownerIdx) return { ...p, money: p.money + rentPaid + landlordBonus + (speed?.owner.coins ?? 0) };
     return p;
   });
 
@@ -254,6 +300,13 @@ export function resolveDuel(state: GameState): {
     duel: settled,
     resolution,
   };
+}
+
+function speedHeadline(quicker: 'challenger' | 'owner', fullRent: number, bonus: number): string {
+  const bonusNote = bonus > 0 ? ` The owner gets +${formatRM(bonus)} from the bank.` : '';
+  return quicker === 'challenger'
+    ? `Both were right, and the visitor beat their usual time by more: no rent to pay!${bonusNote}`
+    : `Both were right, and the owner beat their usual time by more: rent is ${formatRM(fullRent)}.${bonusNote}`;
 }
 
 function duelHeadline(

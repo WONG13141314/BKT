@@ -89,10 +89,10 @@ describe('feedback form after a study game', () => {
 describe('feedback answers', () => {
   const answers = {
     gameRef: 'db-game-1', itemsVersion: FEEDBACK_ITEMS_VERSION, enjoy: [5, 4, 3, 5],
-    playAgain: 'YES', ratings: { Addition: 'JUST_RIGHT', Division: 'TOO_HARD' }, preference: null,
+    playAgain: 'YES', ratings: { Overall: 'JUST_RIGHT' }, preference: null,
   };
 
-  it('accepts four faces, play-again and a rating for each skill asked', () => {
+  it('accepts four faces, play-again and one difficulty rating for the game', () => {
     expect(feedbackSchema.safeParse(answers).success).toBe(true);
     expect(feedbackSchema.safeParse({ ...answers, ratings: {} }).success).toBe(true);
     expect(feedbackSchema.safeParse({ ...answers, preference: 'MULTI' }).success).toBe(true);
@@ -103,8 +103,9 @@ describe('feedback answers', () => {
     expect(feedbackSchema.safeParse({ ...answers, enjoy: [5, 4, 0, 5] }).success).toBe(false);
     expect(feedbackSchema.safeParse({ ...answers, enjoy: [5, 4, 3] }).success).toBe(false);
     expect(feedbackSchema.safeParse({ ...answers, playAgain: 'SOMETIMES' }).success).toBe(false);
-    expect(feedbackSchema.safeParse({ ...answers, ratings: { Addition: 'FINE' } }).success).toBe(false);
-    expect(feedbackSchema.safeParse({ ...answers, ratings: { Fractions: 'TOO_HARD' } }).success).toBe(false);
+    expect(feedbackSchema.safeParse({ ...answers, ratings: { Overall: 'FINE' } }).success).toBe(false);
+    // The rating is for the whole game now, not one per skill.
+    expect(feedbackSchema.safeParse({ ...answers, ratings: { Addition: 'TOO_HARD' } }).success).toBe(false);
     expect(feedbackSchema.safeParse({ ...answers, preference: 'BOTH' }).success).toBe(false);
   });
 });

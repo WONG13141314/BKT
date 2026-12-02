@@ -5,6 +5,7 @@ import { SkillName, SMART_BUY_DISCOUNT, DISCOUNT_TOKEN_RATE, formatRM } from '..
 import { BOARD_TILES, calculateRent, ownsFullColorGroup, getLevelUpCost } from '../board.config';
 import { selectChallenge } from '../../../bkt/bkt.selector';
 import { buildDuel } from './duel';
+import { isSpeedDuelGame } from './speed';
 import { answerEvidence, buildAnswerResult, getCurrentPlayer, rememberIssuedQuestion, updatePlayerAfterAnswer, updatePlayerInList, updatePlayerMastery } from './players';
 
 // ---- PROPERTY TILE ----
@@ -60,7 +61,7 @@ export function resolvePropertyTile(state: GameState, player: PlayerState, tileI
   };
 
   // The rent is disputed: challenger and owner answer at the same time.
-  const duelState = buildDuel(player, owner, tile, rent);
+  const duelState = buildDuel(player, owner, tile, rent, isSpeedDuelGame(state));
   return {
     ...state,
     players: state.players.map((seat) => {
@@ -154,7 +155,7 @@ export function processSmartBuyAnswer(
   const player = getCurrentPlayer(state);
   const challenge = state.currentChallenge!;
   const event = state.pendingTileEvent!;
-  const { isCorrect, timedOut } = answerEvidence(challenge, selectedIndex, receivedAt);
+  const { isCorrect, timedOut, timeMs } = answerEvidence(challenge, selectedIndex, receivedAt);
 
   const { newMastery, previousMastery } = updatePlayerMastery(
     player, challenge.skillName as SkillName, isCorrect, challenge.difficulty, timedOut,
@@ -173,7 +174,7 @@ export function processSmartBuyAnswer(
   // simply decline it, leaving the property available on a later landing.
   const actualPrice = finalPrice;
 
-  const updatedPlayers = updatePlayerAfterAnswer(state, isCorrect, challenge, newMastery, timedOut);
+  const updatedPlayers = updatePlayerAfterAnswer(state, isCorrect, challenge, newMastery, timedOut, timeMs);
 
   return {
     newState: {

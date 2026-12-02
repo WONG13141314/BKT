@@ -7,6 +7,7 @@ import { getAdjustedParams, RECENT_SKILL_HISTORY_LIMIT } from '../../../bkt/bkt.
 import { INITIAL_MASTERY } from '../../../bkt/bkt.defaults';
 import { buildWorkedFeedback } from '../../../bkt/feedback';
 import { isDuelSideComplete } from './duel';
+import { isSpeedDuelGame, rememberAnswerSpeed } from './speed';
 
 /** Get the current player */
 export function getCurrentPlayer(state: GameState): PlayerState {
@@ -179,14 +180,20 @@ export function applyAnswerToPlayer(
 export function updatePlayerAfterAnswer(
   state: GameState,
   isCorrect: boolean,
-  challenge: { skillName: string; hintRequestedAt?: number },
+  challenge: { skillName: string; hintRequestedAt?: number; timeLimit?: number; difficulty?: 1 | 2 | 3 },
   newMastery: number,
-  timedOut: boolean = false
+  timedOut: boolean = false,
+  /** How long the answer took; in a Speed Duel game it teaches the player's usual time. */
+  timeMs: number | null = null
 ): PlayerState[] {
   return updatePlayerInList(state.players, state.currentPlayerIndex, (p) => ({
     ...p,
     ...applyAnswerToPlayer(p, challenge.skillName, isCorrect, newMastery, timedOut,
       challenge.hintRequestedAt !== undefined),
+    ...(isSpeedDuelGame(state) && challenge.timeLimit && challenge.difficulty ? rememberAnswerSpeed(p, {
+      timeMs, question: { timeLimit: challenge.timeLimit, difficulty: challenge.difficulty },
+      timedOut, hinted: challenge.hintRequestedAt !== undefined,
+    }) : {}),
   }));
 }
 

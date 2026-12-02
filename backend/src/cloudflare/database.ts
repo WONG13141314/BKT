@@ -6,6 +6,8 @@ import {
 import type { AttemptRecord, PlayerPriors, ShadowSource } from '../features/game/game.persistence.types';
 import type { FinalScore, GameState } from '../features/game/game.types';
 import { waitingTotals } from '../features/game/engine/waiting';
+import type { SpeedSample } from '../features/game/engine/speed';
+import { QUESTION_TIME_LIMITS } from '../features/game/game.constants';
 import {
   groupCode, groupSizes, newAccessKey, type FeedbackInput, type GameMode, type StudyFacts,
 } from '../features/study/study';
@@ -483,6 +485,32 @@ export class CloudflarePersistence {
       });
     }
     return result;
+  }
+
+  /**
+   * Every study pupil's unhinted, in-time in-game answer with their training
+   * times, for the Speed Duel's class factor (see engine/speed.ts).
+   */
+  async loadSpeedSamples(): Promise<SpeedSample[]> {
+    const rows = await this.sql.query<{ difficulty: number; timeMs: number; questionData: unknown; responseTimesMs: unknown }>(
+      `SELECT a.difficulty, a."timeMs", a."questionData", s."responseTimesMs"
+         FROM question_attempts a
+         JOIN games game ON game.id = a."gameId" AND game."isStudy" = true
+         JOIN study_snapshots s ON s."playerId" = a."playerId"
+        WHERE a."timedOut" = false AND a."hintLevel" = 0 AND a."timeMs" > 0`,
+    );
+    const parsed = <T>(value: unknown): T => (typeof value === 'string' ? JSON.parse(value) : value) as T;
+    return rows.flatMap((row) => {
+      const difficulty = Number(row.difficulty);
+      if (difficulty !== 1 && difficulty !== 2 && difficulty !== 3) return [];
+      const limit = parsed<{ timingPolicy?: { timeLimitSeconds?: number } }>(row.questionData)?.timingPolicy?.timeLimitSeconds;
+      return [{
+        trainingTimesMs: parsed<number[]>(row.responseTimesMs) ?? [],
+        difficulty,
+        timeLimitSeconds: Number(limit ?? QUESTION_TIME_LIMITS[difficulty]),
+        timeMs: Number(row.timeMs),
+      }];
+    });
   }
 
   /**

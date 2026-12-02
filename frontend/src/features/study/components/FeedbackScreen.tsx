@@ -6,16 +6,17 @@ import {
 import './FeedbackScreen.css';
 
 /**
- * PLACEHOLDER WORDING. The four enjoyment items are still being finalised by
- * the researcher. When the final wording goes in, change the version below too,
- * so answers to the two wordings can be told apart in the data.
+ * The four interest/enjoyment items of the Intrinsic Motivation Inventory
+ * (McAuley et al., 1989), with "this activity" made "this game". All are
+ * worded positively: reversed items confuse 10-year-olds. If the wording ever
+ * changes, change the version too, so the two wordings stay apart in the data.
  */
-export const FEEDBACK_ITEMS_VERSION = 'placeholder-v1';
+export const FEEDBACK_ITEMS_VERSION = 'imi-ie-v1';
 export const FEEDBACK_ITEMS = [
-  'I enjoyed playing this game.',
-  'This game was fun.',
-  'This game was interesting.',
-  'I liked playing this game.',
+  'I enjoyed playing this game very much.',
+  'This game was fun to play.',
+  'I thought this game was very interesting.',
+  'I thought this game was quite enjoyable.',
 ] as const;
 
 const FACES = [1, 2, 3, 4, 5] as const;
@@ -86,7 +87,9 @@ export function FeedbackScreen({ form, onDone }: Props) {
   const titleId = useId();
   const [enjoy, setEnjoy] = useState<Array<number | null>>(FEEDBACK_ITEMS.map(() => null));
   const [playAgain, setPlayAgain] = useState<PlayAgain | null>(null);
-  const [ratings, setRatings] = useState<Record<string, SkillRating>>({});
+  /** How hard this game's questions felt; asked only when the pupil met a question. */
+  const [difficulty, setDifficulty] = useState<SkillRating | null>(null);
+  const askDifficulty = form.skills.length > 0;
   const [preference, setPreference] = useState<Preference | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState('');
@@ -95,7 +98,7 @@ export function FeedbackScreen({ form, onDone }: Props) {
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const complete = enjoy.every((face) => face !== null) && playAgain !== null &&
-    form.skills.every((skill) => ratings[skill]) && (!form.askPreference || preference !== null);
+    (!askDifficulty || difficulty !== null) && (!form.askPreference || preference !== null);
 
   const submit = async () => {
     if (isBusy) return;
@@ -115,7 +118,7 @@ export function FeedbackScreen({ form, onDone }: Props) {
         itemsVersion: FEEDBACK_ITEMS_VERSION,
         enjoy: enjoy as number[],
         playAgain: playAgain!,
-        ratings: Object.fromEntries(form.skills.map((skill) => [skill, ratings[skill]])),
+        ratings: askDifficulty && difficulty ? { Overall: difficulty } : {},
         preference: form.askPreference ? preference : null,
       });
       studyService.markFeedbackSent(form.gameRef);
@@ -160,11 +163,10 @@ export function FeedbackScreen({ form, onDone }: Props) {
           <Choice legend="Would you play this again?" options={PLAY_AGAIN} value={playAgain} onChange={setPlayAgain}
             missing={showMissing && playAgain === null} />
 
-          {form.skills.map((skill) => (
-            <Choice key={skill} legend={`How were the ${skill} questions?`} options={RATINGS}
-              value={ratings[skill] ?? null} missing={showMissing && !ratings[skill]}
-              onChange={(value) => setRatings((current) => ({ ...current, [skill]: value }))} />
-          ))}
+          {askDifficulty && (
+            <Choice legend="How hard were the questions in this game?" options={RATINGS} value={difficulty}
+              onChange={setDifficulty} missing={showMissing && difficulty === null} />
+          )}
 
           {form.askPreference && (
             <Choice legend="Which did you like more?" options={PREFERENCES} value={preference} onChange={setPreference}

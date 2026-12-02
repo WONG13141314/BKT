@@ -589,6 +589,7 @@ export function GamePage() {
           fullSet={ownsFullSet(gameState, duel.owner.playerId, duel.tileIndex)}
           onContinue={isMyTurn && isConnected ? handleDuelContinue : undefined}
           onCoin={() => playSound('coin')}
+          myQuestion={duelChallenge}
         />
       )}
 

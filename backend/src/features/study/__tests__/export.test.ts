@@ -70,7 +70,28 @@ describe('the study data export', () => {
     expect(inGame).toMatchObject({ gameId: 'db-game-1', timedOut: 'true', hintLevel: '1', isIndependent: 'false', selectedAnswer: '' });
   });
 
-  it('spreads snapshots and feedback into one column per skill', () => {
+  it('gives a Speed Duel answer its result, usual time, speed and coins, and leaves them out of the question', () => {
+    const files = studyExportFiles({
+      ...EMPTY,
+      attempts: [{
+        id: 'd1', participantCode: 'P001', gameId: 'db-game-1', context: 'MATH_DUEL', skill: 'Addition', difficulty: 2,
+        questionData: { type: 'column', regroupings: 1, timingPolicy: { timeLimitSeconds: 45 },
+          speedDuel: { usualMs: 14_000, ratio: 0.5, coins: 22, result: 'WON' } },
+        correctAnswer: '10', selectedAnswer: '10', isCorrect: true, timedOut: false, timeMs: 7_000, hintLevel: 0,
+        pMasteryBefore: 0.5, pMasteryAfter: 0.6, predictedPCorrect: 0.6, opportunityIndex: 4, answeredAt: new Date('2026-11-25T02:00:00Z'),
+      }, {
+        id: 'b1', participantCode: 'P001', gameId: 'db-game-1', context: 'SMART_BUY', skill: 'Addition', difficulty: 1,
+        questionData: { type: 'column' }, correctAnswer: '1', selectedAnswer: '1', isCorrect: true, timedOut: false, timeMs: 5_000,
+        hintLevel: 0, pMasteryBefore: 0.5, pMasteryAfter: 0.6, predictedPCorrect: 0.6, opportunityIndex: 5, answeredAt: new Date('2026-11-25T02:01:00Z'),
+      }],
+    });
+    const [duel, buy] = parse(files['attempts.csv']);
+    expect(duel).toMatchObject({ duelResult: 'WON', speedUsualMs: '14000', speedRatio: '0.5', speedCoins: '22' });
+    expect(JSON.parse(duel.questionJson)).toEqual({ type: 'column', regroupings: 1 });
+    expect(buy).toMatchObject({ duelResult: '', speedUsualMs: '', speedRatio: '', speedCoins: '' });
+  });
+
+  it('spreads snapshots into one column per skill, and gives the game\'s difficulty rating', () => {
     const files = studyExportFiles({
       ...EMPTY,
       snapshots: [{
@@ -80,7 +101,7 @@ describe('the study data export', () => {
       feedback: [{
         participantCode: 'P002', gameId: 'db-game-1', mode: 'SOLO', orderPosition: 1, itemsVersion: 'placeholder-v1',
         enjoy1: 5, enjoy2: 4, enjoy3: '4', enjoy4: 3, playAgain: 'YES', preference: null,
-        ratings: { Addition: 'JUST_RIGHT', Division: 'TOO_HARD' }, createdAt: '2026-11-25T01:30:00Z',
+        ratings: { Overall: 'JUST_RIGHT' }, createdAt: '2026-11-25T01:30:00Z',
       }],
     });
     expect(parse(files['snapshots.csv'])[0]).toMatchObject({
@@ -89,7 +110,7 @@ describe('the study data export', () => {
     });
     expect(parse(files['feedback.csv'])[0]).toMatchObject({
       enjoy3: '4', engagementScore: '4', playAgain: 'YES', preference: '',
-      rating_Addition: 'JUST_RIGHT', rating_Subtraction: '', rating_Division: 'TOO_HARD',
+      difficultyRating: 'JUST_RIGHT',
     });
   });
 

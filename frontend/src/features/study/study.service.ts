@@ -61,7 +61,8 @@ export interface FeedbackAnswers {
   /** Four faces, each 1 to 5. */
   enjoy: number[];
   playAgain: PlayAgain;
-  ratings: Record<string, SkillRating>;
+  /** `{ Overall }`: how hard the game's questions felt; empty when none were asked. */
+  ratings: { Overall?: SkillRating };
   preference: Preference | null;
 }
 

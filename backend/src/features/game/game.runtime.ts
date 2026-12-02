@@ -47,6 +47,7 @@ import { RECENT_SKILL_HISTORY_LIMIT } from '../../bkt/bkt.selector';
 import { SKILL_NAMES, type SkillName } from './game.constants';
 import type { StudySettings } from '../study/study';
 import { trackWaiting } from './engine/waiting';
+import { classSpeedFactors, SHADOW_TIER_FACTOR, speedBaseFor } from './engine/speed';
 
 /** A game that may not start yet. Its message is written for the players' screen. */
 export class GameStartError extends Error {
@@ -64,7 +65,7 @@ export interface GameRuntimeOptions {
 /** Builds the unchanged game rules around state and persistence owned by one runtime. */
 export function createGameService(options: GameRuntimeOptions) {
   const activeGames = options.stateStore ?? new Map<string, GameState>();
-  const { loadMasteryPriorsAfterWrites, loadStudySnapshots, loadShadowSources, newGameId, recordAttempt } = options.persistence;
+  const { loadMasteryPriorsAfterWrites, loadStudySnapshots, loadShadowSources, loadSpeedSamples, newGameId, recordAttempt } = options.persistence;
 
   /** Backward-compatible state boundary for sessions persisted by older releases. */
   function normalizeRestoredState(state: GameState): GameState {
@@ -160,9 +161,14 @@ export function createGameService(options: GameRuntimeOptions) {
    * incremented the counters, and the before/after masteries live on each side.
    */
   function recordDuelAttempts(duel: DuelState, state: GameState): void {
-    for (const side of [duel.challenger, duel.owner]) {
+    for (const key of ['challenger', 'owner'] as const) {
+      const side = duel[key];
       const player = state.players.find((p) => p.id === side.playerId);
       if (!player || side.previousMastery === null || side.newMastery === null) continue;
+      const resolution = duel.resolution;
+      const speed = duel.speed && resolution?.speed ? resolution.speed[key] : null;
+      const won = key === 'challenger' ? 'CHALLENGER_WINS' : 'OWNER_WINS';
+      const lost = key === 'challenger' ? 'OWNER_WINS' : 'CHALLENGER_WINS';
 
       recordAttempt({
         player,
@@ -174,6 +180,12 @@ export function createGameService(options: GameRuntimeOptions) {
         previousMastery: side.previousMastery,
         newMastery: side.newMastery,
         isCorrect: side.isCorrect === true,
+        ...(speed && resolution ? { speedDuel: {
+          usualMs: key === 'challenger' ? duel.speed!.challengerUsualMs : duel.speed!.ownerUsualMs,
+          ratio: speed.ratio,
+          coins: speed.coins,
+          result: resolution.outcome === won ? 'WON' : resolution.outcome === lost ? 'LOST' : 'DRAW',
+        } } : {}),
       });
     }
   }
@@ -204,18 +216,27 @@ export function createGameService(options: GameRuntimeOptions) {
       const botSeats = players.filter((p) => p.isBot).sort((a, b) => a.order - b.order);
       const shadowFor = new Map(botSeats.flatMap((seat, index) => (shadows[index] ? [[seat.id, shadows[index]] as const] : [])));
 
+      // Speed Duel in a study game: each pupil's usual time starts from their own
+      // training times, corrected by what earlier pupils' real answers show.
+      const classFactor = study && loadSpeedSamples
+        ? classSpeedFactors(await loadSpeedSamples())
+        : { 1: 1, 2: 1, 3: 1 } as const;
+
       const seeded = players.map((p) => {
         const source = shadowFor.get(p.id);
         if (source) {
+          const speedBase = speedBaseFor(source.responseTimesMs, SHADOW_TIER_FACTOR);
           return {
             ...p,
             masteryPriors: source.priors.mastery,
             attemptPriors: source.priors.attempts,
             shadow: { of: source.participantCode, responseTimesMs: source.responseTimesMs },
+            ...(speedBase ? { speedBase } : {}),
           };
         }
         const prior = p.isBot ? undefined : priors.get(p.playerId);
-        return { ...p, masteryPriors: prior?.mastery, attemptPriors: prior?.attempts };
+        const speedBase = study ? speedBaseFor(prior?.responseTimesMs, classFactor) : undefined;
+        return { ...p, masteryPriors: prior?.mastery, attemptPriors: prior?.attempts, ...(speedBase ? { speedBase } : {}) };
       });
 
       const state = initializeGameState(gameId, seeded, newGameId(), study);

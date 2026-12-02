@@ -52,3 +52,7 @@ frontend/playwright-report/
 /ui-prototype/
 /.pnpm-store/
 /.claude/
+
+# Analysis results (made again from the scripts; may hold pupil data)
+analysis/output/
+__pycache__/

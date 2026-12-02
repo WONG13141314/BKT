@@ -24,6 +24,7 @@ export function toPublicDuelState(duel: DuelState): PublicDuelState {
     challenger: side(duel.challenger),
     owner: side(duel.owner),
     resolution: duel.resolution,
+    ...(duel.speed ? { speed: duel.speed } : {}),
   };
 }
 

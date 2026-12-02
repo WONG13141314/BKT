@@ -56,11 +56,11 @@ export const createParticipantsSchema = z.object({
 });
 
 /**
- * Which wording of the four enjoyment items the pupil saw. The wording is still
- * a placeholder; change this value when the final wording goes in, so answers
- * to the two wordings can be told apart.
+ * Which wording of the four enjoyment items the pupil saw: the Intrinsic
+ * Motivation Inventory's interest/enjoyment items (see the feedback screen).
+ * Kept equal to the browser's value; the version is saved with every answer.
  */
-export const FEEDBACK_ITEMS_VERSION = 'placeholder-v1';
+export const FEEDBACK_ITEMS_VERSION = 'imi-ie-v1';
 
 const face = z.number().int().min(1).max(5);
 const rating = z.enum(['TOO_EASY', 'JUST_RIGHT', 'TOO_HARD']).optional();
@@ -73,9 +73,12 @@ export const feedbackSchema = z.object({
   /** Four faces, each 1 (not at all true) to 5 (very true). */
   enjoy: z.tuple([face, face, face, face]),
   playAgain: z.enum(['YES', 'MAYBE', 'NO']),
-  /** One rating for each skill asked in the game; a skill that was not asked is left out. */
+  /**
+   * One rating for the whole game: how hard its questions were. Left out when
+   * the pupil met no question. (Kept in `ratings` so no table change is needed.)
+   */
   ratings: z.strictObject({
-    Addition: rating, Subtraction: rating, Multiplication: rating, Division: rating,
+    Overall: rating,
   }),
   /** Asked after the second study game only. */
   preference: z.enum(['SOLO', 'MULTI', 'SAME']).nullable().optional(),

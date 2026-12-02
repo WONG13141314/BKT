@@ -270,7 +270,7 @@ model StudyFeedback {
   enjoy3       Int
   enjoy4       Int
   playAgain    String // YES / MAYBE / NO
-  ratings      Json // skill name → TOO_EASY / JUST_RIGHT / TOO_HARD, for skills asked in this game
+  ratings      Json // { Overall: TOO_EASY / JUST_RIGHT / TOO_HARD }: how hard this game's questions were; empty if none were asked
   preference   String? // SOLO / MULTI / SAME; asked after the second game only
 
   createdAt DateTime @default(now())

@@ -62,7 +62,7 @@ export function processCardChallengeAnswer(
   const player = getCurrentPlayer(state);
   const challenge = state.currentChallenge!;
   const card = state.pendingTileEvent?.card || getCardById(8)!;
-  const { isCorrect, timedOut } = answerEvidence(challenge, selectedIndex, receivedAt);
+  const { isCorrect, timedOut, timeMs } = answerEvidence(challenge, selectedIndex, receivedAt);
 
   const { newMastery, previousMastery } = updatePlayerMastery(
     player, challenge.skillName as SkillName, isCorrect, challenge.difficulty, timedOut,
@@ -76,7 +76,7 @@ export function processCardChallengeAnswer(
   const cardEffect = (isCorrect ? card?.correctReward : card?.wrongOutcome) || card?.effect || fallbackEffect;
   const effect = withoutDuplicateToken(cardEffect, player);
   const alreadyHeld = effect !== cardEffect ? 'You already have that one, so the bank pays you instead. ' : '';
-  const updatedPlayers = updatePlayerAfterAnswer(state, isCorrect, challenge, newMastery, timedOut);
+  const updatedPlayers = updatePlayerAfterAnswer(state, isCorrect, challenge, newMastery, timedOut, timeMs);
   let stateAfterEffect = { ...state, players: updatedPlayers };
   const positionBefore = getCurrentPlayer(stateAfterEffect).position;
   stateAfterEffect = applyCardEffect(stateAfterEffect, effect, getCurrentPlayer(stateAfterEffect));

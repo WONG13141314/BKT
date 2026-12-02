@@ -283,6 +283,11 @@
   box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3.5px var(--ink);
   transform: rotate(-3deg);
   animation: duel-banner 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  /* Room for the tilted corners: the scrolling content box would cut them off. */
+  max-width: calc(100% - 16px);
+  margin: 12px 0 4px;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .duel-result__money {
@@ -487,4 +492,90 @@
   .duel-result__title,
   .duel-result__flow--blocked,
   .duel-fighter__dots i { animation: none; }
+}
+
+/* ---- Speed Duel: the coins this answer would win, laid out like the question timer ---- */
+
+.duel-speed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.duel-speed__amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 5.7rem;
+  color: #1f2937;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+}
+
+.duel-speed__amount svg { color: #b7791f; }
+
+.duel-speed__track {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.1);
+}
+
+.duel-speed__fill {
+  height: 100%;
+  border-radius: 3px;
+  background: #ffbd19;
+  transition: width 200ms linear;
+}
+
+/* The player's usual time: half the coins are gone by here. */
+.duel-speed__usual {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: 50%;
+  border-left: 2px dashed rgba(0, 0, 0, 0.55);
+}
+
+.duel-result__coins svg { flex: none; color: #b7791f; }
+
+/* Speed Duel: what each duellist won or lost, under their name. Same pill as the floating money tags. */
+.duel-chips {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.duel-fighter--owner .duel-chips { align-items: flex-end; }
+
+.duel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.duel-chip svg { flex: none; color: #555; }
+.duel-fighter--owner .duel-chip { flex-direction: row-reverse; }
+
+.duel-chip__amount {
+  padding: 1px 6px 2px;
+  font: 900 0.78rem/1 var(--font-display);
+  white-space: nowrap;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.duel-chip__amount--gain { background: #dff5df; color: #1d6b38; }
+.duel-chip__amount--loss { background: #fde3e3; color: #b3261e; }
+
+.duel-result__note {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #444;
 }

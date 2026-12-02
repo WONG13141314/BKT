@@ -1,10 +1,23 @@
 import type { GameState, MathChallenge, PlayerState } from './game.types';
+import type { SpeedSample } from './engine/speed';
 
 export interface PlayerPriors {
   /** skillName → stored P(L). */
   mastery: Record<string, number>;
   /** skillName → lifetime independent answers, excluding hints and timeouts. */
   attempts: Record<string, number>;
+  /** A study snapshot only: the training-round answer times (the Speed Duel's starting point). */
+  responseTimesMs?: number[];
+}
+
+/** One duellist's Speed Duel outcome, saved with their answer. */
+export interface SpeedDuelRecord {
+  /** This player's usual time for the question, fixed as the duel started. */
+  usualMs: number;
+  /** Answer time ÷ usual time; null when time ran out. */
+  ratio: number | null;
+  coins: number;
+  result: 'WON' | 'LOST' | 'DRAW';
 }
 
 export interface AttemptRecord {
@@ -18,6 +31,8 @@ export interface AttemptRecord {
   previousMastery: number;
   newMastery: number;
   isCorrect: boolean;
+  /** A Speed Duel answer only. */
+  speedDuel?: SpeedDuelRecord;
 }
 
 /** A group-mate a shadow bot can copy: their code and training-round snapshot. */
@@ -40,6 +55,12 @@ export interface GamePersistencePort {
    * code, for the shadow bots of a single-player study game.
    */
   loadShadowSources?(groupCode: string, excludePlayerIds: string[]): Promise<ShadowSource[]>;
+  /**
+   * Every earlier study pupil's unhinted, in-time in-game answers with their
+   * training times, for the Speed Duel's class factor. Absent in runtimes with
+   * no study data (the factor then stays at 1).
+   */
+  loadSpeedSamples?(): Promise<SpeedSample[]>;
   newGameId(): string;
   recordAttempt(record: AttemptRecord): void;
 }

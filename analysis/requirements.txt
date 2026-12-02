@@ -1,0 +1,7 @@
+# Python packages for the analysis scripts (Python 3.11+).
+# Install with:  python -m pip install -r analysis/requirements.txt
+numpy>=2.0
+pandas>=2.2
+scipy>=1.13
+scikit-learn>=1.5
+pyBKT>=1.4

@@ -4,8 +4,8 @@ import { bandInk } from './ChallengeDialog';
 import './MathDuel.css';
 // The Continue button shares the answer card's style.
 import './AnswerFeedback.css';
-import { ArrowRight, Check, Crown, Landmark, Shield, X } from 'lucide-react';
-import { useEffect, useId, useRef, type CSSProperties } from 'react';
+import { ArrowRight, Check, Coins, Crown, House, Landmark, Shield, X, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { celebrateDuelWin } from './celebrate';
 import { centreOf, flyMoney, floatTag } from './money/moneyFlight';
 import { useDialogFocus } from '../../../shared/hooks/useDialogFocus';
@@ -24,7 +24,12 @@ interface MathDuelProps {
   fullSet?: boolean;
   /** A coin of the rent lands, for its clink. */
   onCoin?: () => void;
+  /** This player's duel question, while they answer: its clock drives the speed coins. */
+  myQuestion?: { timeLimit: number; expiresAt: number } | null;
 }
+
+/** Most speed coins one answer can win (matches the server's SPEED_COIN_MAX). */
+const SPEED_COIN_MAX = 30;
 
 type FighterState = 'thinking' | 'answered' | 'right' | 'wrong';
 
@@ -45,6 +50,7 @@ export function MathDuel({
   tileColour,
   fullSet = false,
   onCoin,
+  myQuestion = null,
 }: MathDuelProps) {
   const resolved = duel.resolution;
 
@@ -143,6 +149,49 @@ export function MathDuel({
     ? `${amOwner ? 'You get' : `${ownerName} gets`} +${formatRM(resolved.landlordBonus)} from the bank for a right answer.`
     : '';
 
+  // Speed Duel: the money sits under each player as small chips (rent, speed
+  // coins, the bank's bonus), so the result needs only one or two short lines.
+  const speed = resolved?.speed;
+  const visitorLabel = amVisitor ? 'You' : visitorName;
+  const ownerLabel = amOwner ? 'You' : ownerName;
+  const chipsFor = (role: 'visitor' | 'owner'): MoneyChip[] => {
+    if (!resolved || !speed) return [];
+    const rent = role === 'visitor' ? -resolved.rentPaid : resolved.rentPaid;
+    const coins = role === 'visitor' ? speed.challenger.coins : speed.owner.coins;
+    const bank = role === 'owner' ? resolved.landlordBonus : 0;
+    return ([
+      { icon: House, label: 'Rent', amount: rent },
+      { icon: Coins, label: 'Speed coins', amount: coins },
+      { icon: Landmark, label: 'From the bank', amount: bank },
+    ] as MoneyChip[]).filter((chip) => chip.amount !== 0);
+  };
+  const quickerName = winner === 'visitor' ? visitorLabel : ownerLabel;
+  const speedLines = resolved && speed ? [
+    resolved.decidedBySpeed ? `Both right. ${quickerName} ${quickerName === 'You' ? 'were' : 'was'} quicker.` : '',
+    resolved.shieldBlocked ? moneyLine : resolved.rentPaid > 0 ? '' : 'No rent paid',
+    rushedLine([
+      ...(speed.challenger.coins < 0 ? [visitorLabel] : []),
+      ...(speed.owner.coins < 0 ? [ownerLabel] : []),
+    ]),
+  ].filter(Boolean) : [];
+  const myUsualMs = duel.speed ? (amVisitor ? duel.speed.challengerUsualMs : amOwner ? duel.speed.ownerUsualMs : null) : null;
+
+  // Each side's coins rise or fall beside their piece once the duel settles.
+  const coined = useRef<string | null>(null);
+  useEffect(() => {
+    if (!speed || coined.current === duel.id) return;
+    coined.current = duel.id;
+    const timer = window.setTimeout(() => {
+      const card = duelRef.current;
+      const at = (role: string) => centreOf(card?.querySelector(`.duel-fighter--${role} .duel-fighter__portrait`) ?? null);
+      const visitorAt = at('visitor');
+      const ownerAt = at('owner');
+      if (visitorAt) floatTag({ x: visitorAt.x, y: visitorAt.y - 30 }, speed.challenger.coins, { small: true });
+      if (ownerAt) floatTag({ x: ownerAt.x, y: ownerAt.y - 30 }, speed.owner.coins, { small: true });
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [speed, duel.id]);
+
   const band = tileColour ?? '#ffbd19';
   const colours = {
     '--visitor': visitor?.color ?? '#4a90d9',
@@ -170,47 +219,74 @@ export function MathDuel({
         <p className="duel-subtitle">
           {amVisitor ? 'You' : visitorName} landed on {amOwner ? 'your' : `${ownerName}'s`} {duel.tileName}.
           {' '}Rent is {formatRM(duel.rentAmount)}{fullSet ? ' (×2 full set)' : ''}.
+          {duel.speed && !resolved && <> Right and quick wins speed coins.</>}
         </p>
 
         <div className="duel-faceoff">
           <Fighter role="visitor" player={visitor} name={amVisitor ? 'You' : visitorName} isMe={amVisitor}
-            state={stateOf(duel.challenger, resolved?.challengerCorrect)} isWinner={winner === 'visitor'} isLoser={winner === 'owner'} />
+            state={stateOf(duel.challenger, resolved?.challengerCorrect)} isWinner={winner === 'visitor'} isLoser={winner === 'owner'}
+            chips={chipsFor('visitor')} />
           <span className="duel-vs" aria-hidden="true">VS</span>
           <Fighter role="owner" player={owner} name={amOwner ? 'You' : ownerName} isMe={amOwner}
-            state={stateOf(duel.owner, resolved?.ownerCorrect)} isWinner={winner === 'owner'} isLoser={winner === 'visitor'} />
+            state={stateOf(duel.owner, resolved?.ownerCorrect)} isWinner={winner === 'owner'} isLoser={winner === 'visitor'}
+            chips={chipsFor('owner')} />
         </div>
 
         <div className="duel-content">
           {resolved ? (
             <div className="duel-result">
               <div className="duel-result__title">{outcomeTitle}</div>
-              <div className="duel-result__money">
-                {resolved.shieldBlocked ? (
-                  <span className="duel-result__flow duel-result__flow--blocked"><Shield size={26} aria-hidden="true" /></span>
-                ) : resolved.rentPaid > 0 || resolved.landlordBonus > 0 ? (
-                  <span className="duel-result__flow" aria-hidden="true">
-                    <span className="duel-result__party">
-                      <MiniPiece player={visitor} pieceRef={payerRef} />
-                      <small>{amVisitor ? 'You' : visitorName}</small>
+              {speed ? (
+                <div className="duel-result__money">
+                  {resolved.rentPaid > 0 && (
+                    <span className="duel-result__flow" aria-hidden="true">
+                      <span className="duel-result__party">
+                        <MiniPiece player={visitor} pieceRef={payerRef} />
+                        <small>{visitorLabel}</small>
+                      </span>
+                      <span className="duel-result__track">
+                        <svg viewBox="0 0 100 30" preserveAspectRatio="none"><path d="M2 26 Q50 -6 98 26" /></svg>
+                        <span className="duel-result__amount">{formatRM(resolved.rentPaid)} rent</span>
+                      </span>
+                      <span className="duel-result__party">
+                        <MiniPiece player={owner} pieceRef={payeeRef} />
+                        <small>{ownerLabel}</small>
+                      </span>
                     </span>
-                    <span className="duel-result__track">
-                      <svg viewBox="0 0 100 30" preserveAspectRatio="none"><path d="M2 26 Q50 -6 98 26" /></svg>
-                      {resolved.rentPaid > 0 && <span className="duel-result__amount">{formatRM(resolved.rentPaid)} rent</span>}
+                  )}
+                  {speedLines.map((line, index) => (
+                    <p key={line} className={index === 0 && resolved.decidedBySpeed ? 'duel-result__line' : 'duel-result__note'}>{line}</p>
+                  ))}
+                </div>
+              ) : (
+                <div className="duel-result__money">
+                  {resolved.shieldBlocked ? (
+                    <span className="duel-result__flow duel-result__flow--blocked"><Shield size={26} aria-hidden="true" /></span>
+                  ) : resolved.rentPaid > 0 || resolved.landlordBonus > 0 ? (
+                    <span className="duel-result__flow" aria-hidden="true">
+                      <span className="duel-result__party">
+                        <MiniPiece player={visitor} pieceRef={payerRef} />
+                        <small>{amVisitor ? 'You' : visitorName}</small>
+                      </span>
+                      <span className="duel-result__track">
+                        <svg viewBox="0 0 100 30" preserveAspectRatio="none"><path d="M2 26 Q50 -6 98 26" /></svg>
+                        {resolved.rentPaid > 0 && <span className="duel-result__amount">{formatRM(resolved.rentPaid)} rent</span>}
+                      </span>
+                      <span className="duel-result__party">
+                        <MiniPiece player={owner} pieceRef={payeeRef} />
+                        <small>{amOwner ? 'You' : ownerName}</small>
+                      </span>
                     </span>
-                    <span className="duel-result__party">
-                      <MiniPiece player={owner} pieceRef={payeeRef} />
-                      <small>{amOwner ? 'You' : ownerName}</small>
-                    </span>
-                  </span>
-                ) : null}
-                <p className="duel-result__line">{moneyLine}</p>
-                {bonusLine && (
-                  <p className="duel-result__bonus">
-                    <span className="duel-result__bank" ref={bankRef}><Landmark size={15} aria-hidden="true" /></span>
-                    {bonusLine}
-                  </p>
-                )}
-              </div>
+                  ) : null}
+                  <p className="duel-result__line">{moneyLine}</p>
+                  {bonusLine && (
+                    <p className="duel-result__bonus">
+                      <span className="duel-result__bank" ref={bankRef}><Landmark size={15} aria-hidden="true" /></span>
+                      {bonusLine}
+                    </p>
+                  )}
+                </div>
+              )}
               {answerResult ? (
                 <AnswerFeedback result={answerResult} onContinue={onContinue} inDuel />
               ) : onContinue ? (
@@ -221,7 +297,12 @@ export function MathDuel({
               ) : null}
             </div>
           ) : isMyTurnToAnswer ? (
-            questionSlot
+            <>
+              {myUsualMs !== null && myQuestion && (
+                <SpeedCoins startedAt={myQuestion.expiresAt - myQuestion.timeLimit * 1_000} usualMs={myUsualMs} />
+              )}
+              {questionSlot}
+            </>
           ) : amDuellist ? (
             <div className="duel-waiting">
               <p>Your answer is in. Waiting for {amVisitor ? ownerName : visitorName}…</p>
@@ -237,8 +318,22 @@ export function MathDuel({
   );
 }
 
+/** Who lost speed coins for a rushed wrong answer, as one short line. */
+function rushedLine(names: string[]): string {
+  if (names.length === 0) return '';
+  if (names.length === 2) return 'Both too rushed: lost speed coins';
+  return `${names[0] === 'You' ? 'You were' : `${names[0]} was`} too rushed: lost speed coins`;
+}
+
+/** One amount of money a duellist won or lost, and where it came from. */
+interface MoneyChip {
+  icon: LucideIcon;
+  label: string;
+  amount: number;
+}
+
 /** One duellist: their piece in a ring of their colour, their name, and how they are doing. */
-function Fighter({ role, player, name, state, isMe, isWinner, isLoser }: {
+function Fighter({ role, player, name, state, isMe, isWinner, isLoser, chips = [] }: {
   role: 'visitor' | 'owner';
   player: Player | null;
   name: string;
@@ -246,6 +341,8 @@ function Fighter({ role, player, name, state, isMe, isWinner, isLoser }: {
   isMe: boolean;
   isWinner: boolean;
   isLoser: boolean;
+  /** Speed Duel: what this duellist won or lost, once it settles. */
+  chips?: MoneyChip[];
 }) {
   const status = { thinking: 'Thinking', answered: 'Answer in', right: 'Right', wrong: 'Wrong' }[state];
   return (
@@ -266,7 +363,43 @@ function Fighter({ role, player, name, state, isMe, isWinner, isLoser }: {
           {status}
           {state === 'thinking' && <span className="duel-fighter__dots" aria-hidden="true"><i /><i /><i /></span>}
         </span>
+        {chips.length > 0 && (
+          <span className="duel-chips">
+            {chips.map(({ icon: Icon, label, amount }) => (
+              <span key={label} className="duel-chip" aria-label={`${label} ${amount > 0 ? '+' : '−'}${formatRM(Math.abs(amount))}`}>
+                <Icon size={14} aria-hidden="true" />
+                <span className={`duel-chip__amount duel-chip__amount--${amount > 0 ? 'gain' : 'loss'}`}>
+                  {amount > 0 ? '+' : '−'}{formatRM(Math.abs(amount))}
+                </span>
+              </span>
+            ))}
+          </span>
+        )}
       </span>
+    </div>
+  );
+}
+
+/**
+ * Speed Duel: the coins this answer would win, shrinking from the moment the
+ * question appeared. Half are gone at the player's usual time (the dashed
+ * mark), all of them at twice it. Laid out like the question's own timer.
+ */
+function SpeedCoins({ startedAt, usualMs }: { startedAt: number; usualMs: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 200);
+    return () => window.clearInterval(id);
+  }, []);
+  const share = Math.min(Math.max(1 - (now - startedAt) / (2 * usualMs), 0), 1);
+  const coins = Math.round(SPEED_COIN_MAX * share);
+  return (
+    <div className="duel-speed" role="status" aria-live="off" aria-label={`Speed coins: ${formatRM(coins)}`}>
+      <strong className="duel-speed__amount"><Coins size={16} aria-hidden="true" />{formatRM(coins)}</strong>
+      <div className="duel-speed__track">
+        <div className="duel-speed__fill" style={{ width: `${share * 100}%` }} />
+        <span className="duel-speed__usual" title="Your usual time" />
+      </div>
     </div>
   );
 }

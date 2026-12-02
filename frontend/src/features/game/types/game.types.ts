@@ -328,6 +328,15 @@ export interface DuelResolution {
   headline: string;
   /** Rent a challenger's Rent Shield cancelled after the duel; absent when unused. */
   shieldBlocked?: number;
+  /** Speed Duel only: each side's speed (answer time ÷ usual time) and coins. */
+  speed?: { challenger: DuelSpeedResult; owner: DuelSpeedResult };
+  /** Speed Duel only: both were right, and speed picked the winner. */
+  decidedBySpeed?: boolean;
+}
+
+export interface DuelSpeedResult {
+  ratio: number | null;
+  coins: number;
 }
 
 export interface PublicDuelSide {
@@ -345,6 +354,8 @@ export interface PublicDuelState {
   challenger: PublicDuelSide;
   owner: PublicDuelSide;
   resolution: DuelResolution | null;
+  /** Speed Duel (free play): each duellist's usual answer time. */
+  speed?: { challengerUsualMs: number; ownerUsualMs: number };
 }
 
 // ---- Scoring ----

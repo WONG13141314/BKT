@@ -101,7 +101,8 @@ describe('math card timeouts', () => {
 describe('Rent Shield', () => {
   /** P1 lands on P2's Tambah Alley holding a Rent Shield. */
   function landOnRentWithShield(): GameState {
-    const base = initializeGameState('game_SHIELD', PLAYERS);
+    // The classic duel (a study game's rule): no speed coins to blur the shield's sums.
+    const { duelRules: _classic, ...base } = initializeGameState('game_SHIELD', PLAYERS);
     return resolveTileEvent({
       ...base,
       players: base.players.map((p, i) => i === 0

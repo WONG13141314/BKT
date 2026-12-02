@@ -18,10 +18,10 @@ function pick(question: string | RegExp, answer: string) {
   fireEvent.click(within(screen.getByRole('radiogroup', { name: question })).getByRole('radio', { name: answer }));
 }
 
-function answerEverything(skills: string[] = ['Addition', 'Division']) {
+function answerEverything(askedQuestions = true) {
   [5, 4, 3, 5].forEach((face, index) => tapFace(index, face));
   pick('Would you play this again?', 'Maybe');
-  for (const skill of skills) pick(`How were the ${skill} questions?`, skill === 'Division' ? 'Too hard' : 'Just right');
+  if (askedQuestions) pick('How hard were the questions in this game?', 'Just right');
 }
 
 beforeEach(() => sessionStorage.clear());
@@ -40,13 +40,16 @@ describe('feedback screen', () => {
     }
   });
 
-  it('asks about the skills met in this game only', () => {
-    render(<FeedbackScreen form={form({ skills: ['Subtraction'] })} onDone={vi.fn()} />);
-
-    const subtraction = screen.getByRole('radiogroup', { name: 'How were the Subtraction questions?' });
-    expect(within(subtraction).getAllByRole('radio').map((option) => option.textContent))
+  it('asks one question about how hard the game was, and only if the pupil met a question', () => {
+    const { rerender } = render(<FeedbackScreen form={form({ skills: ['Subtraction', 'Division'] })} onDone={vi.fn()} />);
+    const groups = screen.getAllByRole('radiogroup', { name: 'How hard were the questions in this game?' });
+    expect(groups).toHaveLength(1);
+    expect(within(groups[0]).getAllByRole('radio').map((option) => option.textContent))
       .toEqual(['Too easy', 'Just right', 'Too hard']);
-    expect(screen.queryByRole('radiogroup', { name: /addition questions/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: /subtraction questions/i })).not.toBeInTheDocument();
+
+    rerender(<FeedbackScreen form={form({ skills: [] })} onDone={vi.fn()} />);
+    expect(screen.queryByRole('radiogroup', { name: 'How hard were the questions in this game?' })).not.toBeInTheDocument();
   });
 
   it('asks which mode they liked more after the second game only', () => {
@@ -66,10 +69,9 @@ describe('feedback screen', () => {
 
     [5, 4, 3, 5].forEach((face, index) => tapFace(index, face));
     pick('Would you play this again?', 'Yes');
-    pick('How were the Addition questions?', 'Just right');
     expect(done).toHaveAttribute('aria-disabled', 'true');
 
-    pick('How were the Division questions?', 'Too hard');
+    pick('How hard were the questions in this game?', 'Too hard');
     expect(done).toHaveAttribute('aria-disabled', 'false');
     expect(screen.queryByText(/answer every question/i)).not.toBeInTheDocument();
   });
@@ -85,10 +87,10 @@ describe('feedback screen', () => {
     expect(send).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('Please answer the questions marked in red.');
     const missing = [...document.querySelectorAll('.feedback-question.is-missing legend')].map((legend) => legend.textContent);
-    expect(missing).toEqual(['How were the Addition questions?', 'How were the Division questions?']);
+    expect(missing).toEqual(['How hard were the questions in this game?']);
 
-    pick('How were the Addition questions?', 'Just right');
-    expect(document.querySelectorAll('.feedback-question.is-missing')).toHaveLength(1);
+    pick('How hard were the questions in this game?', 'Just right');
+    expect(document.querySelectorAll('.feedback-question.is-missing')).toHaveLength(0);
   });
 
   it('lets a pupil change a face before sending', () => {
@@ -111,7 +113,7 @@ describe('feedback screen', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(send).toHaveBeenCalledWith({
       gameRef: 'db-game-1', itemsVersion: FEEDBACK_ITEMS_VERSION, enjoy: [5, 4, 3, 5],
-      playAgain: 'MAYBE', ratings: { Addition: 'JUST_RIGHT', Division: 'TOO_HARD' }, preference: null,
+      playAgain: 'MAYBE', ratings: { Overall: 'JUST_RIGHT' }, preference: null,
     });
     // A reload now goes straight to the results.
     expect(studyService.isFeedbackSent('db-game-1')).toBe(true);
@@ -120,7 +122,7 @@ describe('feedback screen', () => {
   it('sends the preferred mode after the second game', async () => {
     const send = vi.spyOn(studyService, 'sendFeedback').mockResolvedValue({ saved: true });
     render(<FeedbackScreen form={form({ skills: [], askPreference: true })} onDone={vi.fn()} />);
-    answerEverything([]);
+    answerEverything(false);
     expect(screen.getByRole('button', { name: /done/i })).toHaveAttribute('aria-disabled', 'true');
     pick('Which did you like more?', 'With classmates');
 

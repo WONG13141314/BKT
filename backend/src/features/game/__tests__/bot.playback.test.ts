@@ -4,6 +4,7 @@ import { publishGameStartTransition, registerGameHandlers } from '../../../test/
 import { makeServer, makeSocket } from '../../../sockets/__tests__/socket.harness';
 import { PHASE_TIMEOUTS } from '../../../sockets/phase.deadlines';
 import { toPublicDuelState } from '../../../sockets/game.publisher';
+import { botDuelAnswerDueAt } from '../bot.engine';
 
 describe('live bot phases and presentation barriers', () => {
   const gameId = 'game_bot-playback';
@@ -108,7 +109,13 @@ describe('live bot phases and presentation barriers', () => {
     await socket.trigger('game:duel-answer', { gameId, selectedIndex: first.owner.challenge.correctIndex });
     expect(gameService.getGameSync(gameId)!.turnPhase).toBe('MATH_DUEL');
     expect(gameService.getGameSync(gameId)!.duelState!.owner.selectedIndex).toBe(first.owner.challenge.correctIndex);
-    await jest.advanceTimersByTimeAsync(2_200);
+    // A Speed Duel bot answers around its usual time, not at once.
+    const botSide = gameService.getGameSync(gameId)!.duelState!.challenger;
+    const due = botDuelAnswerDueAt(gameService.getGameSync(gameId)!.players.find((p) => p.id === botSide.playerId),
+      botSide.challenge, first.speed!.challengerUsualMs)!;
+    await jest.advanceTimersByTimeAsync(due - Date.now() - 1);
+    expect(gameService.getGameSync(gameId)!.turnPhase).toBe('MATH_DUEL');
+    await jest.advanceTimersByTimeAsync(1);
     expect(gameService.getGameSync(gameId)!.turnPhase).toBe('END_TURN');
     expect(gameService.getGameSync(gameId)!.players[2].totalQuestions).toBe(1);
     await jest.advanceTimersByTimeAsync(5_999);

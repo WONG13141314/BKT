@@ -310,7 +310,7 @@ describe('Cloudflare SQL against the existing PostgreSQL schema', () => {
     await persistence.persistGameResult({ state, scores, endedAt: new Date().toISOString() });
     const answers = {
       gameRef: state.dbGameId, itemsVersion: 'placeholder-v1', enjoy: [5, 4, 3, 5] as [number, number, number, number],
-      playAgain: 'MAYBE' as const, ratings: { Addition: 'JUST_RIGHT' as const, Division: 'TOO_HARD' as const },
+      playAgain: 'MAYBE' as const, ratings: { Overall: 'TOO_HARD' as const },
       preference: 'MULTI' as const,
     };
 
@@ -323,7 +323,7 @@ describe('Cloudflare SQL against the existing PostgreSQL schema', () => {
     expect(rows.rows).toEqual([{
       gameId: state.dbGameId, playerId: 'db-player-1', itemsVersion: 'placeholder-v1',
       enjoy1: 5, enjoy2: 4, enjoy3: 3, enjoy4: 5, playAgain: 'MAYBE',
-      ratings: { Addition: 'JUST_RIGHT', Division: 'TOO_HARD' }, preference: 'MULTI',
+      ratings: { Overall: 'TOO_HARD' }, preference: 'MULTI',
     }]);
 
     // Someone who was not in that game, and a game that does not exist.
@@ -505,7 +505,7 @@ describe('Cloudflare SQL against the existing PostgreSQL schema', () => {
       dbGameId: 'db-normal-game', challenge: makePrivateChallenge({ id: 'normal', context: 'SMART_BUY' }) }));
     await database.saveFeedback('db-player-1', {
       gameRef: 'db-study-game', itemsVersion: 'placeholder-v1', enjoy: [5, 4, 4, 3], playAgain: 'YES',
-      ratings: { Addition: 'JUST_RIGHT' }, preference: null,
+      ratings: { Overall: 'JUST_RIGHT' }, preference: null,
     });
 
     const rows = await database.studyExportRows();
@@ -581,5 +581,38 @@ describe('Cloudflare SQL against the existing PostgreSQL schema', () => {
     });
     expect(await database.touchPlayer(guest.id)).toMatchObject({ id: guest.id });
     expect(await database.findPlayerById('synthetic-absent')).toBeNull();
+  });
+
+  it('saves a Speed Duel answer’s speed with the question, and loads study answers for the class factor', async () => {
+    await persistence.persistSnapshot('db-player-1', { mastery: {}, attempts: {}, responseTimesMs: [6_000, 8_000] });
+    const studyGame = makeGameState();
+    studyGame.study = { mode: 'MULTI', groupCode: 'G01', groupSize: 3, session: 1, orderPosition: 1 };
+    await persistence.persistGameStart({ state: { ...studyGame, phase: 'PLAYING' } });
+    const freeGame = makeGameState();
+    await persistence.persistGameStart({ state: { ...freeGame, phase: 'PLAYING' } });
+
+    const answer = (id: string, game: typeof studyGame, overrides: Partial<AttemptRecord> = {}): DurableAttemptEvent => ({
+      id, answeredAt: new Date().toISOString(),
+      record: {
+        player: studyGame.players[0], dbGameId: game.dbGameId, challenge: makePrivateChallenge({ difficulty: 2, timeLimit: 45 }),
+        selectedIndex: 1, timeMs: 20_000, previousMastery: 0.4, newMastery: 0.55, isCorrect: true, ...overrides,
+      },
+    });
+    await persistence.persistAttempt(answer('duel', studyGame, {
+      challenge: makePrivateChallenge({ difficulty: 2, timeLimit: 45, context: 'MATH_DUEL' }),
+      speedDuel: { usualMs: 14_000, ratio: 1.429, coins: 9, result: 'WON' },
+    }));
+    // Not used for the class factor: a hinted answer, a timeout, and a free-play answer.
+    await persistence.persistAttempt(answer('hinted', studyGame, { challenge: makePrivateChallenge({ difficulty: 2, timeLimit: 45, hintRequestedAt: 1 }) }));
+    await persistence.persistAttempt(answer('late', studyGame, { selectedIndex: null }));
+    await persistence.persistAttempt(answer('free', freeGame));
+
+    const saved = (await postgres.query<{ questionData: { speedDuel?: unknown } }>(
+      'SELECT "questionData" FROM question_attempts WHERE id = $1', ['duel'])).rows[0];
+    expect(saved.questionData.speedDuel).toEqual({ usualMs: 14_000, ratio: 1.429, coins: 9, result: 'WON' });
+
+    expect(await persistence.loadSpeedSamples()).toEqual([
+      { trainingTimesMs: [6_000, 8_000], difficulty: 2, timeLimitSeconds: 45, timeMs: 20_000 },
+    ]);
   });
 });

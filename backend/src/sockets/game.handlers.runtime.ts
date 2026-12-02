@@ -17,7 +17,7 @@ import type { RoomManager } from './lobby.manager';
 import { defaultTimerScheduler, type TimerScheduler } from './runtime.scheduler';
 import type { FinalScore, GameState } from '../features/game/game.types';
 import { getCurrentPlayer, nextDuelDeadline } from '../features/game/game.engine';
-import { BOT_DUEL_THINK_MS, botDuelAnswerDueAt, getBotActionDelay, isBotControlled } from '../features/game/bot.engine';
+import { BOT_DUEL_THINK_MS, botDuelAnswerDueAt, duelUsualMs, getBotActionDelay, isBotControlled } from '../features/game/bot.engine';
 import { publishFinishedToSocket, publishGameState, toPublicDuelState } from './game.publisher';
 import { canBuildOnEndTurn, getPhaseDeadline, PHASE_TIMEOUTS, PhaseTimerRegistry } from './phase.deadlines';
 import { SocketPresence } from './presence.manager';
@@ -154,11 +154,13 @@ export function createGameHandlersRuntime(options: GameHandlersRuntimeOptions) {
 
     // Each waiting bot side: when its answer is due. A shadow bot answers at its
     // classmate's pace; an ordinary bot after the usual thinking time.
-    const dueTimes = [state.duelState!.challenger, state.duelState!.owner].flatMap((side) => {
+    const duel = state.duelState!;
+    const dueTimes = (['challenger', 'owner'] as const).flatMap((key) => {
+      const side = duel[key];
       if (side.selectedIndex !== null || side.timedOut) return [];
       const player = state.players.find((p) => p.id === side.playerId);
       if (!isBotControlled(player)) return [];
-      return [botDuelAnswerDueAt(player, side.challenge) ?? Date.now() + BOT_DUEL_THINK_MS];
+      return [botDuelAnswerDueAt(player, side.challenge, duelUsualMs(duel, key)) ?? Date.now() + BOT_DUEL_THINK_MS];
     });
 
     if (dueTimes.length === 0) {
