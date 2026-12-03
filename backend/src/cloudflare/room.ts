@@ -132,6 +132,7 @@ export class GameRoom {
       loadStudySnapshots: (ids) => this.database.loadSnapshots(ids),
       loadShadowSources: (group, exclude) => this.database.loadShadowSources(group, exclude),
       loadSpeedSamples: () => this.database.loadSpeedSamples(),
+      loadSpeedHistory: (ids) => this.database.loadSpeedHistory(ids),
       recordAttempt: (record) => {
         if (record.player.isBot || record.player.autopilot) return;
         if (this.outbox.length >= OUTBOX_LIMIT) throw new Error('Research synchronization backlog is full');

@@ -615,4 +615,29 @@ describe('Cloudflare SQL against the existing PostgreSQL schema', () => {
       { trainingTimesMs: [6_000, 8_000], difficulty: 2, timeLimitSeconds: 45, timeMs: 20_000 },
     ]);
   });
+  it('loads each player’s most recent in-time, unhinted answers for their free-play speed', async () => {
+    const game = makeGameState();
+    const answer = (id: string, playerIndex: number, minutesAgo: number, overrides: Partial<AttemptRecord> = {}): DurableAttemptEvent => ({
+      id, answeredAt: new Date(Date.UTC(2026, 11, 1, 10, 60 - minutesAgo)).toISOString(),
+      record: {
+        player: { ...game.players[playerIndex], playerId: `db-player-${playerIndex + 1}` }, dbGameId: game.dbGameId,
+        challenge: makePrivateChallenge({ difficulty: 2, timeLimit: 45 }), selectedIndex: 1, timeMs: 1_000 * minutesAgo,
+        previousMastery: 0.4, newMastery: 0.5, isCorrect: true, ...overrides,
+      },
+    });
+    for (let n = 1; n <= 32; n++) await persistence.persistAttempt(answer(`p1-${n}`, 0, n));
+    await persistence.persistAttempt(answer('p1-hinted', 0, 0, { timeMs: 777, challenge: makePrivateChallenge({ difficulty: 2, timeLimit: 45, hintRequestedAt: 1 }) }));
+    await persistence.persistAttempt(answer('p1-late', 0, 0, { timeMs: 888, selectedIndex: null }));
+    await persistence.persistAttempt(answer('p2-one', 1, 5));
+
+    const history = await persistence.loadSpeedHistory(['db-player-1', 'db-player-2', 'db-player-absent']);
+    const first = history.get('db-player-1')!;
+    // The 30 newest of 32, never the hinted or timed-out answers.
+    expect(first).toHaveLength(30);
+    expect(first.map((s) => s.timeMs).sort((a, b) => a - b)).toEqual(Array.from({ length: 30 }, (_, i) => 1_000 * (i + 1)));
+    expect(first[0].timeLimitSeconds).toBe(45);
+    expect(history.get('db-player-2')).toEqual([{ timeMs: 5_000, timeLimitSeconds: 45 }]);
+    expect(history.has('db-player-absent')).toBe(false);
+    expect((await persistence.loadSpeedHistory([])).size).toBe(0);
+  });
 });

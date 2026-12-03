@@ -6,7 +6,7 @@ import {
 import type { AttemptRecord, PlayerPriors, ShadowSource } from '../features/game/game.persistence.types';
 import type { FinalScore, GameState } from '../features/game/game.types';
 import { waitingTotals } from '../features/game/engine/waiting';
-import type { SpeedSample } from '../features/game/engine/speed';
+import type { SpeedHistorySample, SpeedSample } from '../features/game/engine/speed';
 import { QUESTION_TIME_LIMITS } from '../features/game/game.constants';
 import {
   groupCode, groupSizes, newAccessKey, type FeedbackInput, type GameMode, type StudyFacts,
@@ -511,6 +511,31 @@ export class CloudflarePersistence {
         timeMs: Number(row.timeMs),
       }];
     });
+  }
+
+  /**
+   * Each player's 30 most recent unhinted, in-time answers, for their free-play
+   * Speed Duel starting point (see engine/speed.ts).
+   */
+  async loadSpeedHistory(playerIds: string[]): Promise<Map<string, SpeedHistorySample[]>> {
+    const result = new Map<string, SpeedHistorySample[]>();
+    if (playerIds.length === 0) return result;
+    const rows = await this.sql.query<{ playerId: string; difficulty: number; timeMs: number; questionData: unknown }>(
+      `SELECT "playerId", difficulty, "timeMs", "questionData" FROM (
+         SELECT a."playerId", a.difficulty, a."timeMs", a."questionData",
+           ROW_NUMBER() OVER (PARTITION BY a."playerId" ORDER BY a."answeredAt" DESC, a.id DESC) AS recent
+         FROM question_attempts a
+         WHERE a."playerId" = ANY($1::text[]) AND a."timedOut" = false AND a."hintLevel" = 0 AND a."timeMs" > 0
+       ) latest WHERE recent <= 30`, [playerIds],
+    );
+    const parsed = <T>(value: unknown): T => (typeof value === 'string' ? JSON.parse(value) : value) as T;
+    for (const row of rows) {
+      const difficulty = Number(row.difficulty) as 1 | 2 | 3;
+      const limit = parsed<{ timingPolicy?: { timeLimitSeconds?: number } }>(row.questionData)?.timingPolicy?.timeLimitSeconds;
+      const sample = { timeMs: Number(row.timeMs), timeLimitSeconds: Number(limit ?? QUESTION_TIME_LIMITS[difficulty] ?? QUESTION_TIME_LIMITS[1]) };
+      result.set(row.playerId, [...(result.get(row.playerId) ?? []), sample]);
+    }
+    return result;
   }
 
   /**

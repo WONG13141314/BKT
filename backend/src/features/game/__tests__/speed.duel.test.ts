@@ -6,7 +6,7 @@
 import { initializeGameState, processSmartBuyAnswer, resolveDuel, resolveTileEvent, startSmartBuyChallenge, submitDuelAnswer } from '../game.engine';
 import { selectChallenge } from '../../../bkt/bkt.selector';
 import { DUEL_DRAW_RENT_RATIO, LANDLORD_BONUS, SPEED_COIN_MAX } from '../game.constants';
-import { classSpeedFactors, duelSpeedResult, rememberAnswerSpeed, speedBaseFor, usualAnswerMs } from '../engine/speed';
+import { classSpeedFactors, duelSpeedResult, rememberAnswerSpeed, speedBaseFor, speedBaseFromHistory, usualAnswerMs } from '../engine/speed';
 import { speedDuelBotDelayMs } from '../bot.engine';
 import type { DuelSide, DuelState, GameState, PlayerState } from '../game.types';
 import type { StudySettings } from '../../study/study';
@@ -207,6 +207,30 @@ describe('usual time', () => {
     // An answer exactly at that usual time changes nothing.
     const after = { ...pupil, ...rememberAnswerSpeed(pupil, { timeMs: 7_000, question: easy, timedOut: false, hinted: false }) };
     expect(usualAnswerMs(after, easy)).toBe(7_000);
+  });
+
+  it('a brand-new free-play player (no starting point) learns their pace faster than a study pupil', () => {
+    const answer = { timeMs: 6_000, question: easy, timedOut: false, hinted: false };
+    const fresh = { ...learner, ...rememberAnswerSpeed(learner, answer) };
+    const pupil = { isBot: false, speedBase: speedBaseFor([12_000], { 1: 1, 2: 1, 3: 1 }) } as PlayerState;
+    const trained = { ...pupil, ...rememberAnswerSpeed(pupil, answer) };
+    // Both started at 12 s and answered in 6 s once.
+    expect(usualAnswerMs(fresh, easy)).toBe(Math.round(12_000 * Math.pow(0.5, 1 / 2)));
+    expect(usualAnswerMs(trained, easy)).toBe(Math.round(12_000 * Math.pow(0.5, 1 / 4)));
+  });
+
+  it('free play: a returning player starts from their recent answers, scaled to an easy question', () => {
+    const base = speedBaseFromHistory([
+      { timeMs: 8_000, timeLimitSeconds: 30 }, { timeMs: 15_000, timeLimitSeconds: 45 }, { timeMs: 24_000, timeLimitSeconds: 60 },
+    ]);
+    // 8 s, 15 s x 30/45 = 10 s, 24 s x 30/60 = 12 s: the median is 10 s.
+    expect(base).toEqual({ trainingMedianMs: 10_000, tierFactor: { 1: 1, 2: 1, 3: 1 } });
+    expect(usualAnswerMs({ isBot: false, speedBase: base } as PlayerState, hard)).toBe(20_000);
+  });
+
+  it('free play: fewer than 3 past answers keeps the 40% guess', () => {
+    expect(speedBaseFromHistory([{ timeMs: 8_000, timeLimitSeconds: 30 }, { timeMs: 9_000, timeLimitSeconds: 30 }])).toBeUndefined();
+    expect(speedBaseFromHistory(undefined)).toBeUndefined();
   });
 
   it('no training times: falls back to the free-play start', () => {

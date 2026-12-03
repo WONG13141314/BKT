@@ -88,3 +88,57 @@ describe('Speed Duel in a study game', () => {
     expect(owner.speedDuel).toMatchObject({ usualMs: duel.speed!.ownerUsualMs, result: 'LOST', coins: 0 });
   });
 });
+
+describe('Speed Duel start in free play', () => {
+  const HISTORY = [8_000, 10_000, 12_000, 9_000].map((timeMs) => ({ timeMs, timeLimitSeconds: 30 }));
+  function freeService() {
+    const loadSpeedHistory = jest.fn(async () => new Map([['returning', HISTORY]]));
+    const games = createGameService({ persistence: {
+      loadMasteryPriorsAfterWrites: async () => new Map(),
+      loadSpeedHistory,
+      newGameId: () => 'db-game',
+      recordAttempt: () => {},
+    } });
+    return { games, loadSpeedHistory };
+  }
+
+  it('a returning player starts from their own past answers; a new player and a bot from the guess', async () => {
+    const { games, loadSpeedHistory } = freeService();
+    const state = await games.createGame('game_FREE2', [
+      { id: 'a', playerId: 'returning', name: 'Aina', color: '#6366f1', order: 0 },
+      { id: 'b', playerId: 'new', name: 'Ben', color: '#f59e0b', order: 1 },
+      { id: 'c', playerId: 'bot_1', name: 'Bot', color: '#000', order: 2, isBot: true },
+    ]);
+    expect(loadSpeedHistory).toHaveBeenCalledWith(['returning', 'new']);
+    const seat = (id: string) => state.players.find((p) => p.id === id)!;
+    expect(seat('a').speedBase).toEqual({ trainingMedianMs: 9_500, tierFactor: { 1: 1, 2: 1, 3: 1 } });
+    expect(seat('b').speedBase).toBeUndefined();
+    expect(seat('c').speedBase).toBeUndefined();
+  });
+
+  it('a failed history lookup still starts the game, from the guess', async () => {
+    const games = createGameService({ persistence: {
+      loadMasteryPriorsAfterWrites: async () => new Map(),
+      loadSpeedHistory: async () => { throw new Error('database unavailable'); },
+      newGameId: () => 'db-game', recordAttempt: () => {},
+    } });
+    const state = await games.createGame('game_FAIL', [{ id: 'a', playerId: 'returning', name: 'Aina', color: '#6366f1', order: 0 }]);
+    expect(state.players[0].speedBase).toBeUndefined();
+    expect(state.duelRules).toBe('speed');
+  });
+
+  it('a study game never uses free-play history', async () => {
+    const loadSpeedHistory = jest.fn(async () => new Map());
+    const games = createGameService({ persistence: {
+      loadMasteryPriorsAfterWrites: async () => new Map(),
+      loadStudySnapshots: async () => new Map([['pupil-1', { mastery: {}, attempts: {}, responseTimesMs: PUPIL_TIMES }]]),
+      loadSpeedHistory,
+      newGameId: () => 'db-game', recordAttempt: () => {},
+    } });
+    const state = await games.createGame('game_S', [
+      { id: 'p', playerId: 'pupil-1', name: 'Aina', color: '#6366f1', order: 0, participantCode: 'P001' },
+    ], study('MULTI'));
+    expect(loadSpeedHistory).not.toHaveBeenCalled();
+    expect(state.players[0].speedBase!.trainingMedianMs).toBe(7_000);
+  });
+});

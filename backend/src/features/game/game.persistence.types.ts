@@ -1,5 +1,5 @@
 import type { GameState, MathChallenge, PlayerState } from './game.types';
-import type { SpeedSample } from './engine/speed';
+import type { SpeedHistorySample, SpeedSample } from './engine/speed';
 
 export interface PlayerPriors {
   /** skillName → stored P(L). */
@@ -61,6 +61,11 @@ export interface GamePersistencePort {
    * no study data (the factor then stays at 1).
    */
   loadSpeedSamples?(): Promise<SpeedSample[]>;
+  /**
+   * Each player's most recent unhinted, in-time answers (up to 30), for their
+   * Speed Duel starting point in free play. Players with none are left out.
+   */
+  loadSpeedHistory?(playerIds: string[]): Promise<Map<string, SpeedHistorySample[]>>;
   newGameId(): string;
   recordAttempt(record: AttemptRecord): void;
 }

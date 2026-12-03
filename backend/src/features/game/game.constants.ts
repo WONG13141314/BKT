@@ -44,7 +44,9 @@ export const DUEL_DRAW_RENT_RATIO = 0.50;      // Both correct → challenger pa
 // personal so a quick and a slower pupil have the same chance.
 export const SPEED_COIN_MAX = 30;              // Most speed coins one answer can win or lose
 export const SPEED_USUAL_SHARE = 0.4;          // Free play's starting "usual time": 40% of the time limit
-export const SPEED_PRIOR_WEIGHT = 3;           // How many answers the starting guess is worth
+export const SPEED_PRIOR_WEIGHT = 3;           // How many answers a starting point from real data is worth
+export const SPEED_PRIOR_WEIGHT_GUESS = 1;     // ...and the 40% guess, for a brand-new free-play player
+export const SPEED_HISTORY_MIN = 3;            // Past answers needed before free play starts from them
 
 // ---- Pacing ----
 

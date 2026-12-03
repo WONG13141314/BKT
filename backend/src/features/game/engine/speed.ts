@@ -7,7 +7,10 @@
 // pupil, and between pupils given questions of different difficulty.
 //
 // Where the usual time starts:
-// - Free play: 40% of the question's time limit.
+// - Free play, returning player: their own recent answers in earlier games
+//   (unhinted, in time), each scaled to an easy question's time limit.
+// - Free play, brand-new player: 40% of the question's time limit, a guess, so
+//   their own answers move it quickly.
 // - Study game, pupil: their own training-round times (easy questions), scaled
 //   to the question's time limit, times a class factor per tier. The class
 //   factor is learnt from every earlier pupil's in-game answers, so a wrong
@@ -18,7 +21,9 @@
 //   time then share one scale, so its speed ratio does not depend on that guess.
 
 import type { DuelSpeedResult, GameState, PlayerState, SpeedBase } from '../game.types';
-import { QUESTION_TIME_LIMITS, SPEED_COIN_MAX, SPEED_PRIOR_WEIGHT, SPEED_USUAL_SHARE } from '../game.constants';
+import {
+  QUESTION_TIME_LIMITS, SPEED_COIN_MAX, SPEED_HISTORY_MIN, SPEED_PRIOR_WEIGHT, SPEED_PRIOR_WEIGHT_GUESS, SPEED_USUAL_SHARE,
+} from '../game.constants';
 
 /** One answer can move an estimate by at most this much (a factor of about 4.5 either way). */
 const MAX_LOG_STEP = 1.5;
@@ -59,7 +64,9 @@ function startingUsualMs(player: Pick<PlayerState, 'speedBase'>, question: Quest
  */
 export function usualAnswerMs(player: PlayerState, question: Question): number {
   const answers = player.speedAnswers ?? 0;
-  const factor = Math.exp((player.speedLogSum ?? 0) / (answers + SPEED_PRIOR_WEIGHT));
+  // A start from real answers is trusted more than the free-play guess.
+  const weight = player.speedBase ? SPEED_PRIOR_WEIGHT : SPEED_PRIOR_WEIGHT_GUESS;
+  const factor = Math.exp((player.speedLogSum ?? 0) / (answers + weight));
   const usual = startingUsualMs(player, question) * factor;
   // Never so short it cannot be beaten, never past the time limit.
   return Math.round(Math.min(Math.max(usual, 2_000), question.timeLimit * 1_000 * 0.9));
@@ -113,6 +120,25 @@ export function classSpeedFactors(samples: readonly SpeedSample[]): Record<Tier,
 export function speedBaseFor(trainingTimesMs: readonly number[] | undefined, tierFactor: Record<Tier, number>): SpeedBase | undefined {
   const median = medianMs(trainingTimesMs ?? []);
   return median === null ? undefined : { trainingMedianMs: Math.round(median), tierFactor };
+}
+
+/** One of a player's earlier answers, for their free-play starting point. */
+export interface SpeedHistorySample {
+  timeMs: number;
+  timeLimitSeconds: number;
+}
+
+/**
+ * Free play: a returning player's starting point from their recent answers in
+ * earlier games, each scaled to an easy question's limit. Undefined (the 40%
+ * guess) with fewer than SPEED_HISTORY_MIN answers.
+ */
+export function speedBaseFromHistory(samples: readonly SpeedHistorySample[] | undefined): SpeedBase | undefined {
+  const easyEquivalent = (samples ?? [])
+    .filter((s) => s.timeMs > 0 && s.timeLimitSeconds > 0)
+    .map((s) => s.timeMs * (QUESTION_TIME_LIMITS[1] / s.timeLimitSeconds));
+  if (easyEquivalent.length < SPEED_HISTORY_MIN) return undefined;
+  return speedBaseFor(easyEquivalent, { 1: 1, 2: 1, 3: 1 });
 }
 
 /** A shadow bot: its classmate's training times, no class factor (see the header). */

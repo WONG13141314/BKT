@@ -47,7 +47,7 @@ import { RECENT_SKILL_HISTORY_LIMIT } from '../../bkt/bkt.selector';
 import { SKILL_NAMES, type SkillName } from './game.constants';
 import type { StudySettings } from '../study/study';
 import { trackWaiting } from './engine/waiting';
-import { classSpeedFactors, SHADOW_TIER_FACTOR, speedBaseFor } from './engine/speed';
+import { classSpeedFactors, SHADOW_TIER_FACTOR, speedBaseFor, speedBaseFromHistory, type SpeedHistorySample } from './engine/speed';
 
 /** A game that may not start yet. Its message is written for the players' screen. */
 export class GameStartError extends Error {
@@ -65,7 +65,7 @@ export interface GameRuntimeOptions {
 /** Builds the unchanged game rules around state and persistence owned by one runtime. */
 export function createGameService(options: GameRuntimeOptions) {
   const activeGames = options.stateStore ?? new Map<string, GameState>();
-  const { loadMasteryPriorsAfterWrites, loadStudySnapshots, loadShadowSources, loadSpeedSamples, newGameId, recordAttempt } = options.persistence;
+  const { loadMasteryPriorsAfterWrites, loadStudySnapshots, loadShadowSources, loadSpeedSamples, loadSpeedHistory, newGameId, recordAttempt } = options.persistence;
 
   /** Backward-compatible state boundary for sessions persisted by older releases. */
   function normalizeRestoredState(state: GameState): GameState {
@@ -221,6 +221,11 @@ export function createGameService(options: GameRuntimeOptions) {
       const classFactor = study && loadSpeedSamples
         ? classSpeedFactors(await loadSpeedSamples())
         : { 1: 1, 2: 1, 3: 1 } as const;
+      // Free play: a returning player starts from their own earlier answers.
+      // Only a better starting guess, so a failed lookup never stops a game.
+      const history = !study && loadSpeedHistory && humanIds.length > 0
+        ? await loadSpeedHistory(humanIds).catch(() => new Map<string, SpeedHistorySample[]>())
+        : new Map<string, SpeedHistorySample[]>();
 
       const seeded = players.map((p) => {
         const source = shadowFor.get(p.id);
@@ -235,7 +240,9 @@ export function createGameService(options: GameRuntimeOptions) {
           };
         }
         const prior = p.isBot ? undefined : priors.get(p.playerId);
-        const speedBase = study ? speedBaseFor(prior?.responseTimesMs, classFactor) : undefined;
+        const speedBase = study
+          ? speedBaseFor(prior?.responseTimesMs, classFactor)
+          : p.isBot ? undefined : speedBaseFromHistory(history.get(p.playerId));
         return { ...p, masteryPriors: prior?.mastery, attemptPriors: prior?.attempts, ...(speedBase ? { speedBase } : {}) };
       });
 
