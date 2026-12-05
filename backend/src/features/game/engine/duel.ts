@@ -3,6 +3,7 @@
 import { GameState, PlayerState, TileConfig, DuelState, DuelSide, DuelOutcome, DuelResolution } from '../game.types';
 import { SkillName, LANDLORD_BONUS, DUEL_DRAW_RENT_RATIO, formatRM } from '../game.constants';
 import { selectChallenge } from '../../../bkt/bkt.selector';
+import { gateAttempts, ladderLevels } from '../../../bkt/ladder';
 import { answerAcceptedUntil, answerEvidence, applyAnswerToPlayer, updatePlayerInList, updatePlayerMastery } from './players';
 import { duelSpeedResult, rememberAnswerSpeed, usualAnswerMs } from './speed';
 
@@ -31,11 +32,12 @@ export function buildDuel(
       masteryStates: player.masteryStates,
       context: 'MATH_DUEL',
       consecutiveFailures: player.consecutiveFailures,
-      skillAttempts: player.skillAttempts,
+      skillAttempts: gateAttempts(player),
       propertySkillTheme: tile.skillTheme ?? undefined,
       recentQuestionFingerprints: player.recentQuestionFingerprints,
       recentSkillHistory: player.recentIssuedSkills,
       previousDifficultyBySkill: player.lastQuestionDifficulty,
+      levelBySkill: ladderLevels(player),
     }), startedAt });
 
   const side = (player: PlayerState): DuelSide => ({
@@ -257,7 +259,7 @@ export function resolveDuel(state: GameState): {
     players = updatePlayerInList(players, idx, (p) => ({
       ...p,
       ...applyAnswerToPlayer(p, side.challenge.skillName, correct, newMastery, timedOut,
-        side.challenge.hintRequestedAt !== undefined),
+        side.challenge.hintRequestedAt !== undefined, side.challenge),
       ...(duel.speed ? rememberAnswerSpeed(p, {
         timeMs: side.timeMs, question: side.challenge, timedOut,
         hinted: side.challenge.hintRequestedAt !== undefined,

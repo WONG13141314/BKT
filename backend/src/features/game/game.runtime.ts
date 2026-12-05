@@ -48,6 +48,7 @@ import { SKILL_NAMES, type SkillName } from './game.constants';
 import type { StudySettings } from '../study/study';
 import { trackWaiting } from './engine/waiting';
 import { classSpeedFactors, SHADOW_TIER_FACTOR, speedBaseFor, speedBaseFromHistory, type SpeedHistorySample } from './engine/speed';
+import { ladderRecordOf } from '../../bkt/ladder';
 
 /** A game that may not start yet. Its message is written for the players' screen. */
 export class GameStartError extends Error {
@@ -144,6 +145,9 @@ export function createGameService(options: GameRuntimeOptions) {
       previousMastery: result.previousMastery,
       newMastery: result.newMastery,
       isCorrect: result.isCorrect,
+      ...(challenge.level !== undefined ? {
+        ladderAfter: ladderRecordOf(newState.players.find((p) => p.id === player.id), challenge.skillName),
+      } : {}),
     });
 
     return { state: newState, result };
@@ -180,6 +184,7 @@ export function createGameService(options: GameRuntimeOptions) {
         previousMastery: side.previousMastery,
         newMastery: side.newMastery,
         isCorrect: side.isCorrect === true,
+        ...(side.challenge.level !== undefined ? { ladderAfter: ladderRecordOf(player, side.challenge.skillName) } : {}),
         ...(speed && resolution ? { speedDuel: {
           usualMs: key === 'challenger' ? duel.speed!.challengerUsualMs : duel.speed!.ownerUsualMs,
           ratio: speed.ratio,
@@ -235,6 +240,7 @@ export function createGameService(options: GameRuntimeOptions) {
             ...p,
             masteryPriors: source.priors.mastery,
             attemptPriors: source.priors.attempts,
+            ...(source.priors.ladder ? { ladderPriors: source.priors.ladder } : {}),
             shadow: { of: source.participantCode, responseTimesMs: source.responseTimesMs },
             ...(speedBase ? { speedBase } : {}),
           };
@@ -243,7 +249,11 @@ export function createGameService(options: GameRuntimeOptions) {
         const speedBase = study
           ? speedBaseFor(prior?.responseTimesMs, classFactor)
           : p.isBot ? undefined : speedBaseFromHistory(history.get(p.playerId));
-        return { ...p, masteryPriors: prior?.mastery, attemptPriors: prior?.attempts, ...(speedBase ? { speedBase } : {}) };
+        return {
+          ...p, masteryPriors: prior?.mastery, attemptPriors: prior?.attempts,
+          ...(prior?.ladder ? { ladderPriors: prior.ladder } : {}),
+          ...(speedBase ? { speedBase } : {}),
+        };
       });
 
       const state = initializeGameState(gameId, seeded, newGameId(), study);

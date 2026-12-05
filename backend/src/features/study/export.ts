@@ -79,7 +79,7 @@ const COLUMNS = {
     'startedAt', 'endedAt', 'endReason', 'roundsPlayed', 'maxRounds'],
   gamePlayers: ['gameId', 'turnOrder', 'participantCode', 'isBot', 'shadowOf', 'rank', 'finalCash', 'finalNetWorth',
     'totalCorrect', 'totalQuestions', 'awayAtEnd', 'waitTotalMs', 'waitLongestMs'],
-  attempts: ['attemptId', 'participantCode', 'gameId', 'context', 'skill', 'difficulty', 'regroupings', 'isCorrect',
+  attempts: ['attemptId', 'participantCode', 'gameId', 'context', 'skill', 'difficulty', 'level', 'levelAfter', 'regroupings', 'isCorrect',
     'timedOut', 'hintLevel', 'isIndependent', 'selectedAnswer', 'correctAnswer', 'timeMs', 'timeLimitSeconds',
     'pMasteryBefore', 'pMasteryAfter', 'predictedPCorrect', 'opportunityIndex', 'answeredAt', 'contentVersion',
     'bktParamsVersion', 'duelResult', 'speedUsualMs', 'speedRatio', 'speedCoins', 'questionJson'],
@@ -91,8 +91,9 @@ const COLUMNS = {
 
 function attemptRow(row: Row): Row {
   const question = json<Record<string, unknown>>(row.questionData) ?? {};
-  const { contentVersion, bktParamsVersion, timingPolicy, hintUsage: _hints, speedDuel, ...shown } = question as Record<string, unknown> & {
+  const { contentVersion, bktParamsVersion, timingPolicy, hintUsage: _hints, speedDuel, ladder, ...shown } = question as Record<string, unknown> & {
     timingPolicy?: { timeLimitSeconds?: number };
+    ladder?: { level?: number; after?: { level?: number } | null };
     speedDuel?: { usualMs?: number; ratio?: number | null; coins?: number; result?: string };
   };
   const timedOut = bool(row.timedOut);
@@ -104,6 +105,8 @@ function attemptRow(row: Row): Row {
     context: text(row.context),
     skill: text(row.skill),
     difficulty: num(row.difficulty),
+    level: num(ladder?.level),
+    levelAfter: num(ladder?.after?.level ?? ladder?.level),
     regroupings: num(shown.regroupings),
     isCorrect: bool(row.isCorrect),
     timedOut,
@@ -223,6 +226,11 @@ export function studyExportReadme(exportedAt: Date, files: Record<string, string
     '                  Speed Duel answers only: duelResult (WON / LOST / DRAW for this pupil), speedUsualMs',
     '                  (their usual time for the question), speedRatio (timeMs / speedUsualMs; below 1 =',
     '                  quicker than usual; empty if time ran out) and speedCoins (won or lost, RM).',
+    '                  level = the digit level the question was asked at (1-5; empty = the original three',
+    '                  tiers); levelAfter = the level after the answer (higher = moved up, lower = moved',
+    '                  down). Each level has its own mastery estimate; pMasteryBefore is the estimate at',
+    '                  the level asked, pMasteryAfter the estimate at levelAfter (a new level starts from',
+    '                  part of the level below: see the ladder rules in the system description).',
     '                  questionJson is the question as shown (operands, missing part).',
     `snapshots.csv     (${count('snapshots.csv')} rows)  mastery and answer counts after the training round, per skill,`,
     '                  and the 12 training answer times (ms, separated by ;).',

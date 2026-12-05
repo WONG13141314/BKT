@@ -6,6 +6,7 @@
 import { SKILL_NAMES, type SkillName } from './game.constants';
 import type { PlayerToken } from './game.tokens';
 import type { GameEndReason, StudySettings } from '../study/study';
+import type { LadderState, Level } from '../../bkt/ladder';
 
 // Re-export for convenience
 export { SKILL_NAMES, type SkillName };
@@ -98,6 +99,12 @@ export interface PlayerState {
   skillsAsked?: SkillName[];
   /** Last question tier for each skill, used to avoid skipping a tier. */
   lastQuestionDifficulty: Partial<Record<SkillName, 1 | 2 | 3>>;
+  /**
+   * Ladder BKT (bkt/ladder.ts): each skill's digit level and the estimates kept
+   * for its other levels. `masteryStates` and `skillAttempts` hold the current
+   * level's. Absent for a player on the original three tiers.
+   */
+  ladder?: LadderState;
 
   // Bot-specific
   isBot: boolean;
@@ -229,6 +236,8 @@ export interface MathChallenge {
   id: string;
   skillName: SkillName;
   difficulty: 1 | 2 | 3;
+  /** Ladder questions only: the digit level; `difficulty` is then the tier inside it. */
+  level?: Level;
   questionData: QuestionData;   // Structured data for rendering
   text: string;                 // Server-side debug/logging text — never sent to clients
   options: string[];            // Four choices for the missing calculation value
@@ -612,6 +621,8 @@ export interface MasteryReport {
     totalAttempts: number;
     /** P(L) has passed `MASTERY_THRESHOLD`. */
     isMastered: boolean;
+    /** Ladder players only: the digit level (1–5) that `mastery` belongs to. */
+    level?: number;
   }[];
   bestSkill: SkillName;
   weakestSkill: SkillName;

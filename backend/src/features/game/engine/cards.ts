@@ -4,6 +4,7 @@ import { GameState, PlayerState, AnswerResult, RewardResult, TileEvent, CardEffe
 import { SkillName, DUPLICATE_TOKEN_CASH, GO_SALARY, TOTAL_TILES, formatRM } from '../game.constants';
 import { drawCard, getCardById } from '../card.deck';
 import { selectChallenge } from '../../../bkt/bkt.selector';
+import { gateAttempts, ladderLevels } from '../../../bkt/ladder';
 import { sendToJail } from './jail';
 import { answerEvidence, buildAnswerResult, getCurrentPlayer, rememberIssuedQuestion, updatePlayerAfterAnswer, updatePlayerInList, updatePlayerMastery, updatePlayerMoney } from './players';
 
@@ -38,10 +39,11 @@ function issueCardQuestion(state: GameState, event: TileEvent): GameState {
     masteryStates: player.masteryStates,
     context: 'CHALLENGE_CARD',
     consecutiveFailures: player.consecutiveFailures,
-    skillAttempts: player.skillAttempts,
+    skillAttempts: gateAttempts(player),
     recentQuestionFingerprints: player.recentQuestionFingerprints,
     recentSkillHistory: player.recentIssuedSkills,
     previousDifficultyBySkill: player.lastQuestionDifficulty,
+    levelBySkill: ladderLevels(player),
   });
 
   return {

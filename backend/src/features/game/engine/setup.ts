@@ -7,6 +7,7 @@ import { SKILL_NAMES, STARTING_MONEY, MAX_ROUNDS } from '../game.constants';
 import { BOARD_TILES, initializeProperties } from '../board.config';
 import { createShuffledDeck } from '../card.deck';
 import { INITIAL_MASTERY } from '../../../bkt/bkt.defaults';
+import { answersAcrossLevels, startLadder, type LadderState } from '../../../bkt/ladder';
 import type { StudySettings } from '../../study/study';
 
 export interface GamePlayerSeed {
@@ -32,6 +33,12 @@ export interface GamePlayerSeed {
    * this match has only just started.
    */
   attemptPriors?: Record<string, number>;
+  /**
+   * Ladder levels carried over (bkt/ladder.ts). `masteryPriors` and
+   * `attemptPriors` are then the current level's. A skill without one starts at
+   * the default level with its stored estimate.
+   */
+  ladderPriors?: LadderState;
   /** A shadow bot in a single-player study game: the classmate it copies. */
   shadow?: ShadowOf;
   /** Study games: where this player's Speed Duel usual time starts. */
@@ -44,7 +51,9 @@ export function initializeGameState(
   dbGameId: string = randomUUID(),
   study?: StudySettings
 ): GameState {
-  const playerStates: PlayerState[] = players.map((p) => ({
+  const playerStates: PlayerState[] = players.map((p) => {
+    const ladder: LadderState = Object.fromEntries(SKILL_NAMES.map((s) => [s, p.ladderPriors?.[s] ?? startLadder()]));
+    return {
     id: p.id,
     playerId: p.playerId,
     name: p.name,
@@ -69,8 +78,9 @@ export function initializeGameState(
     skillAttempts: Object.fromEntries(
       SKILL_NAMES.map((s) => [s, p.attemptPriors?.[s] ?? 0])
     ),
+    // Every level's answers, so the Learning Report can count this game's practice across a level change.
     skillAttemptsAtStart: Object.fromEntries(
-      SKILL_NAMES.map((s) => [s, p.attemptPriors?.[s] ?? 0])
+      SKILL_NAMES.map((s) => [s, answersAcrossLevels(ladder[s], p.attemptPriors?.[s] ?? 0)])
     ),
     consecutiveFailures: Object.fromEntries(SKILL_NAMES.map((s) => [s, 0])),
     recentQuestionFingerprints: [],
@@ -80,7 +90,9 @@ export function initializeGameState(
     botDifficulty: p.botDifficulty,
     ...(p.isBot && p.shadow ? { shadow: p.shadow } : {}),
     ...(p.speedBase ? { speedBase: p.speedBase } : {}),
-  }));
+    ladder,
+  };
+  });
 
   // Sort by order
   playerStates.sort((a, b) => {

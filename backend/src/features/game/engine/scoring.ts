@@ -5,6 +5,7 @@ import { SKILL_NAMES } from '../game.constants';
 import { calculatePropertyValue, calculateLevelUpValue } from '../board.config';
 import { INITIAL_MASTERY } from '../../../bkt/bkt.defaults';
 import { checkMastery } from '../../../bkt/bkt.utils';
+import { answersAcrossLevels } from '../../../bkt/ladder';
 
 // ---- SCORING ----
 
@@ -48,8 +49,12 @@ export function generateMasteryReport(player: PlayerState): MasteryReport {
       mastery,
       // Answers given in this game. `skillAttempts` also carries earlier
       // sessions, which made a skill not seen today look practised.
-      totalAttempts: Math.max(0, (player.skillAttempts[s] ?? 0) - (player.skillAttemptsAtStart?.[s] ?? 0)),
+      // On the ladder this counts every level, so a level change mid-game does not hide practice.
+      totalAttempts: Math.max(0,
+        answersAcrossLevels(player.ladder?.[s], player.skillAttempts[s] ?? 0) - (player.skillAttemptsAtStart?.[s] ?? 0)),
       isMastered: checkMastery(mastery),
+      // Ladder players: the digit level the estimate belongs to.
+      ...(player.ladder?.[s] ? { level: player.ladder[s].level } : {}),
     };
   });
 

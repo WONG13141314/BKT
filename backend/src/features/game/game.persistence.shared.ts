@@ -7,6 +7,8 @@ import { predictCorrectProbability } from '../../bkt/bkt.engine';
 import type { GameState, PlayerState } from './game.types';
 import type { GameEndReason } from '../study/study';
 import type { AttemptRecord } from './game.persistence.types';
+import { LADDER_CONTENT_VERSION } from '../../bkt/question.ladder';
+import { DEFAULT_LADDER_RULES, LADDER_VERSION } from '../../bkt/ladder';
 
 /**
  * The model's own prediction, made *before* it saw the answer:
@@ -77,8 +79,18 @@ export function buildAttemptData(
       ...challenge.questionData,
       // Which question bank and which BKT parameters scored this attempt, so
       // data from before a change can be told apart in analysis.
-      contentVersion: QUESTION_CONTENT_VERSION,
+      contentVersion: challenge.level !== undefined ? LADDER_CONTENT_VERSION : QUESTION_CONTENT_VERSION,
       bktParamsVersion: BKT_PARAMS_VERSION,
+      // Ladder BKT: the digit level, the tier inside it, the rules in force and
+      // the player's whole ladder for this skill after the answer. Loading a
+      // player's levels reads the latest of these, so no table changes.
+      ...(challenge.level !== undefined ? { ladder: {
+        version: LADDER_VERSION,
+        level: challenge.level,
+        tier: challenge.difficulty,
+        rules: DEFAULT_LADDER_RULES,
+        after: record.ladderAfter ?? null,
+      } } : {}),
       timingPolicy: {
         version: QUESTION_TIMING_POLICY_VERSION,
         timeLimitSeconds: challenge.timeLimit,

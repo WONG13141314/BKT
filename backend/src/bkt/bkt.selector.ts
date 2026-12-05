@@ -9,6 +9,8 @@ import { ACTIVE_SKILL_NAMES, QUESTION_TIME_LIMITS, SkillName } from '../features
 import { generateQuestion, type GeneratedQuestion } from './question.generator';
 import { generateDistinctQuestion } from './question.fingerprint';
 import { BKT_PARAMS_BY_DIFFICULTY, INITIAL_MASTERY } from './bkt.defaults';
+import { generateLadderQuestion, tierWithin } from './question.ladder';
+import type { Level } from './ladder';
 
 // ---- Context-to-Skill Mapping ----
 
@@ -107,6 +109,12 @@ export interface SelectionInput {
   recentSkillHistory?: readonly SkillName[];
   /** The last issued tier per skill; upward changes are limited to one tier. */
   previousDifficultyBySkill?: Partial<Record<SkillName, 1 | 2 | 3>>;
+  /**
+   * Ladder players only: each skill's current digit level. The tier is chosen
+   * inside that level exactly as before; without it the original three-tier
+   * bank is used.
+   */
+  levelBySkill?: Partial<Record<SkillName, Level>>;
 }
 
 /**
@@ -137,6 +145,7 @@ export function selectChallenge(input: SelectionInput): MathChallenge {
     recentQuestionFingerprints,
     recentSkillHistory,
     previousDifficultyBySkill,
+    levelBySkill,
   } = input;
 
   // 1. Eligible skills for this context
@@ -184,12 +193,17 @@ export function selectChallenge(input: SelectionInput): MathChallenge {
   // 3. Generate the question using the selected skill and difficulty
   // Every game context uses the same vertical fill-in calculation bank.
   // Context changes the reward and difficulty, never the question format.
+  const level = levelBySkill?.[selectedSkill];
+  if (level !== undefined) difficulty = tierWithin(level, difficulty);
+  const tier = difficulty;
   const generated = generateDistinctQuestion(
-    (): GeneratedQuestion => generateQuestion(selectedSkill, difficulty),
+    (): GeneratedQuestion => level !== undefined
+      ? generateLadderQuestion(selectedSkill, level, tier)
+      : generateQuestion(selectedSkill, tier),
     recentQuestionFingerprints ?? []
   );
 
-  return buildChallenge(generated, selectedSkill, difficulty, context);
+  return buildChallenge(generated, selectedSkill, difficulty, context, level);
 }
 
 // ---- Helpers ----
@@ -198,7 +212,8 @@ function buildChallenge(
   generated: GeneratedQuestion & { fingerprint: string },
   skill: SkillName,
   difficulty: 1 | 2 | 3,
-  context: ChallengeContext
+  context: ChallengeContext,
+  level?: Level
 ): MathChallenge {
   const id = `challenge_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -214,6 +229,7 @@ function buildChallenge(
     timeLimit: QUESTION_TIME_LIMITS[difficulty],
     startedAt: Date.now(),
     fingerprint: generated.fingerprint,
+    ...(level !== undefined ? { level } : {}),
   };
 }
 

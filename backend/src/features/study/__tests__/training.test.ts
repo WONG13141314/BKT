@@ -12,6 +12,8 @@ import {
 } from '../training';
 import { ACTIVE_SKILL_NAMES, ANSWER_NETWORK_GRACE_MS, QUESTION_TIME_LIMITS } from '../../game/game.constants';
 import { INITIAL_MASTERY } from '../../../bkt/bkt.defaults';
+import { answersAcrossLevels } from '../../../bkt/ladder';
+import { firstPlacementLevel } from '../../../bkt/placement';
 
 const NOW = 1_700_000_000_000;
 const TOTAL = ACTIVE_SKILL_NAMES.length * TRAINING_PER_SKILL;
@@ -197,7 +199,10 @@ describe('training round', () => {
     it('gives a snapshot with three answers for every skill when all were answered', () => {
       const snapshot = trainingSnapshot(play((index) => index % 2 === 0));
 
-      expect(snapshot.attempts).toEqual({ Addition: 3, Subtraction: 3, Multiplication: 3, Division: 3 });
+      // On the ladder the answers are spread over the levels placement visited.
+      for (const skill of ACTIVE_SKILL_NAMES) {
+        expect(answersAcrossLevels(snapshot.ladder![skill], snapshot.attempts[skill])).toBe(3);
+      }
       expect(snapshot.responseTimesMs).toHaveLength(12);
       expect(Object.keys(snapshot.mastery).sort()).toEqual([...ACTIVE_SKILL_NAMES].sort());
       for (const value of Object.values(snapshot.mastery)) {
@@ -206,14 +211,44 @@ describe('training round', () => {
       }
     });
 
-    it('separates a pupil who knows the work from one who does not', () => {
+    it('places a pupil who knows the work high and one who does not low', () => {
       const strong = trainingSnapshot(play(() => true));
       const weak = trainingSnapshot(play(() => false));
 
       for (const skill of ACTIVE_SKILL_NAMES) {
-        expect(strong.mastery[skill]).toBeGreaterThan(0.8);
+        // The search starts in the middle (3 digits): three right answers reach
+        // 5 digits (3, 4, 5); three wrong ones settle on 1 digit (3, 1, 1).
+        expect(strong.ladder![skill].level).toBe(5);
+        expect(weak.ladder![skill].level).toBe(1);
+        // The levels passed on the way up keep what they showed.
+        for (const level of [3, 4] as const) {
+          expect(strong.ladder![skill].meters[level]!.p).toBeGreaterThan(INITIAL_MASTERY);
+        }
+        // A new level starts from part of the level below (carry-over).
+        expect(strong.mastery[skill]).toBeGreaterThan(INITIAL_MASTERY);
         expect(weak.mastery[skill]).toBeLessThan(0.2);
       }
+    });
+
+    it('asks each training question at the level placement chose', () => {
+      let state = startTraining('pupil-1', NOW);
+      const skill = state.plan[0];
+      state = showNextQuestion(state, NOW);
+      expect(state.current!.level).toBe(firstPlacementLevel());
+      const step = answer(state, true);
+      expect(step.state.ladder![skill].level).toBe(4);
+      expect(step.state.placement![skill]).toEqual([{ level: 3, isCorrect: true }]);
+      // The saved attempt carries the whole ladder after the move.
+      expect(step.attempt.ladderAfter).toMatchObject({ level: 4 });
+    });
+
+    it('keeps going from an older saved round that has no placement answers', () => {
+      let state = startTraining('pupil-1', NOW);
+      delete state.placement;
+      const skill = state.plan[0];
+      state = showNextQuestion(state, NOW);
+      const step = answer(state, false);
+      expect(step.state.placement![skill]).toEqual([{ level: 3, isCorrect: false }]);
     });
 
     it('leaves out of the snapshot what the pupil never answered', () => {

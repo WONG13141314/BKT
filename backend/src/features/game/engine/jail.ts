@@ -4,6 +4,7 @@ import { GameState, AnswerResult, RewardResult } from '../game.types';
 import { SkillName, BAIL_COST, MAX_JAIL_TURNS } from '../game.constants';
 import { BOARD_TILES } from '../board.config';
 import { selectChallenge } from '../../../bkt/bkt.selector';
+import { gateAttempts, ladderLevels } from '../../../bkt/ladder';
 import { answerEvidence, buildAnswerResult, getCurrentPlayer, rememberIssuedQuestion, updatePlayerAfterAnswer, updatePlayerInList, updatePlayerMastery } from './players';
 import { rollDie } from './turn';
 
@@ -39,10 +40,11 @@ export function startJailMathEscape(state: GameState): GameState {
     masteryStates: player.masteryStates,
     context: 'JAIL_ESCAPE',
     consecutiveFailures: player.consecutiveFailures,
-    skillAttempts: player.skillAttempts,
+    skillAttempts: gateAttempts(player),
     recentQuestionFingerprints: player.recentQuestionFingerprints,
     recentSkillHistory: player.recentIssuedSkills,
     previousDifficultyBySkill: player.lastQuestionDifficulty,
+    levelBySkill: ladderLevels(player),
   });
 
   return {

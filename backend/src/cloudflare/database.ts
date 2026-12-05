@@ -13,6 +13,7 @@ import {
 } from '../features/study/study';
 import type { TrainingSnapshot } from '../features/study/training';
 import type { StudyExportRows } from '../features/study/export';
+import { fromLadderRecord, type LadderState, type Level, type LevelMeter } from '../bkt/ladder';
 
 export interface SqlStatement {
   text: string;
@@ -434,23 +435,62 @@ export class CloudflarePersistence {
     const rows = await this.sql.query<{
       playerId: string; skillName: string; pMastery: number;
       lastPracticedAt: Date | string | null; independentAttempts: number | string;
+      ladderAfter: unknown;
     }>(
       `SELECT m."playerId", s.name AS "skillName", m."pMastery",
          m."lastPracticedAt" AT TIME ZONE 'UTC' AS "lastPracticedAt",
          (SELECT count(*) FROM question_attempts a
           WHERE a."playerId" = m."playerId" AND a."skillId" = m."skillId"
-            AND a."timedOut" = false AND a."hintLevel" = 0) AS "independentAttempts"
+            AND a."timedOut" = false AND a."hintLevel" = 0) AS "independentAttempts",
+         (SELECT a."questionData"->'ladder'->'after' FROM question_attempts a
+          WHERE a."playerId" = m."playerId" AND a."skillId" = m."skillId"
+            AND jsonb_typeof(a."questionData"->'ladder'->'after') = 'object'
+          ORDER BY a."answeredAt" DESC, a.id DESC LIMIT 1) AS "ladderAfter"
        FROM mastery_states m JOIN skills s ON s.id = m."skillId"
        WHERE m."playerId" = ANY($1::text[])`, [playerIds],
     );
     const now = new Date();
+    const parsed = (value: unknown): unknown => (typeof value === 'string' ? JSON.parse(value) : value);
     for (const row of rows) {
       const priors = result.get(row.playerId) ?? { mastery: {}, attempts: {} };
-      priors.mastery[row.skillName] = applyForgetting(
-        row.pMastery, row.lastPracticedAt ? new Date(row.lastPracticedAt) : null, now,
-      );
+      const practised = row.lastPracticedAt ? new Date(row.lastPracticedAt) : null;
+      priors.mastery[row.skillName] = applyForgetting(row.pMastery, practised, now);
       priors.attempts[row.skillName] = Number(row.independentAttempts);
+      // Ladder: the stored estimate is the current level's; its answer count and
+      // the other levels come from the latest saved ladder.
+      const saved = fromLadderRecord(parsed(row.ladderAfter));
+      if (saved) {
+        priors.attempts[row.skillName] = saved.attempts;
+        priors.ladder = {
+          ...priors.ladder,
+          [row.skillName]: { ...saved.ladder, meters: forgetMeters(saved.ladder.meters, practised, now) },
+        };
+      }
       result.set(row.playerId, priors);
+    }
+    return result;
+  }
+
+  /**
+   * Each pupil's placement from the training round: the ladder saved with their
+   * last training answer for each skill. Training is finished before a snapshot
+   * exists, so these answers never change afterwards.
+   */
+  private async loadTrainingLadders(playerIds: string[]): Promise<Map<string, LadderState>> {
+    const result = new Map<string, LadderState>();
+    if (playerIds.length === 0) return result;
+    const rows = await this.sql.query<{ playerId: string; skillName: string; ladderAfter: unknown }>(
+      `SELECT DISTINCT ON (a."playerId", a."skillId") a."playerId", s.name AS "skillName",
+         a."questionData"->'ladder'->'after' AS "ladderAfter"
+         FROM question_attempts a JOIN skills s ON s.id = a."skillId"
+        WHERE a."playerId" = ANY($1::text[]) AND a.context = 'WARMUP'
+          AND jsonb_typeof(a."questionData"->'ladder'->'after') = 'object'
+        ORDER BY a."playerId", a."skillId", a."answeredAt" DESC, a.id DESC`, [playerIds],
+    );
+    for (const row of rows) {
+      const saved = fromLadderRecord(typeof row.ladderAfter === 'string' ? JSON.parse(row.ladderAfter) : row.ladderAfter);
+      if (!saved) continue;
+      result.set(row.playerId, { ...result.get(row.playerId), [row.skillName]: saved.ladder });
     }
     return result;
   }
@@ -479,9 +519,12 @@ export class CloudflarePersistence {
     );
     // The HTTP driver can hand JSON back as text.
     const parsed = <T>(value: unknown): T => (typeof value === 'string' ? JSON.parse(value) : value) as T;
+    const ladders = await this.loadTrainingLadders(rows.map((row) => row.playerId));
     for (const row of rows) {
+      const ladder = ladders.get(row.playerId);
       result.set(row.playerId, {
         mastery: parsed(row.mastery), attempts: parsed(row.attempts), responseTimesMs: parsed(row.responseTimesMs),
+        ...(ladder ? { ladder } : {}),
       });
     }
     return result;
@@ -543,18 +586,22 @@ export class CloudflarePersistence {
    * by participant code. Members with no snapshot yet are left out.
    */
   async loadShadowSources(groupCode: string, excludePlayerIds: string[]): Promise<ShadowSource[]> {
-    const rows = await this.sql.query<{ participantCode: string } & Record<keyof TrainingSnapshot, unknown>>(
-      `SELECT p."participantCode", s.mastery, s.attempts, s."responseTimesMs"
+    const rows = await this.sql.query<{ playerId: string; participantCode: string } & Record<keyof TrainingSnapshot, unknown>>(
+      `SELECT p.id AS "playerId", p."participantCode", s.mastery, s.attempts, s."responseTimesMs"
          FROM players p JOIN study_snapshots s ON s."playerId" = p.id
         WHERE p."groupCode" = $1 AND p."participantCode" IS NOT NULL AND NOT (p.id = ANY($2::text[]))
         ORDER BY p."participantCode"`, [groupCode, excludePlayerIds],
     );
     const parsed = <T>(value: unknown): T => (typeof value === 'string' ? JSON.parse(value) : value) as T;
-    return rows.map((row) => ({
-      participantCode: row.participantCode,
-      priors: { mastery: parsed(row.mastery), attempts: parsed(row.attempts) },
-      responseTimesMs: parsed(row.responseTimesMs),
-    }));
+    const ladders = await this.loadTrainingLadders(rows.map((row) => row.playerId));
+    return rows.map((row) => {
+      const ladder = ladders.get(row.playerId);
+      return {
+        participantCode: row.participantCode,
+        priors: { mastery: parsed(row.mastery), attempts: parsed(row.attempts), ...(ladder ? { ladder } : {}) },
+        responseTimesMs: parsed(row.responseTimesMs),
+      };
+    });
   }
 
   async persistAttempt(event: DurableAttemptEvent): Promise<void> {
@@ -606,7 +653,8 @@ export class CloudflarePersistence {
           EXISTS (SELECT 1 FROM inserted_attempt) AS inserted`,
         values: [
           id, data.playerId, record.challenge.skillName, crypto.randomUUID(),
-          hasEvidence ? record.newMastery : record.previousMastery,
+          // On the ladder the stored estimate follows the player to a new level.
+          hasEvidence ? currentLevelMastery(record) : record.previousMastery,
           hasEvidence && record.isCorrect ? 1 : 0,
           hasEvidence ? answeredAt.toISOString() : null, answeredAt.toISOString(), hasEvidence,
           data.gameId, data.difficulty, data.context, JSON.stringify(data.questionData),
@@ -695,4 +743,20 @@ export class CloudflarePersistence {
     }
     await this.sql.transaction(statements);
   }
+}
+
+/** The estimate to store for the skill: the current level's after a ladder answer, else the answer's own. */
+function currentLevelMastery(record: AttemptRecord): number {
+  const after = record.ladderAfter;
+  return after?.meters[after.level]?.p ?? record.newMastery;
+}
+
+/** Forgetting applies to every saved level, not only the current one. */
+function forgetMeters(
+  meters: Partial<Record<Level, LevelMeter>>,
+  practised: Date | null,
+  now: Date
+): Partial<Record<Level, LevelMeter>> {
+  return Object.fromEntries(Object.entries(meters).map(([level, meter]) =>
+    [level, meter ? { ...meter, p: applyForgetting(meter.p, practised, now) } : meter])) as Partial<Record<Level, LevelMeter>>;
 }

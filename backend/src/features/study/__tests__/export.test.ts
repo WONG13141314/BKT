@@ -86,9 +86,28 @@ describe('the study data export', () => {
       }],
     });
     const [duel, buy] = parse(files['attempts.csv']);
+    expect(duel).toMatchObject({ level: '', levelAfter: '' });
     expect(duel).toMatchObject({ duelResult: 'WON', speedUsualMs: '14000', speedRatio: '0.5', speedCoins: '22' });
     expect(JSON.parse(duel.questionJson)).toEqual({ type: 'column', regroupings: 1 });
     expect(buy).toMatchObject({ duelResult: '', speedUsualMs: '', speedRatio: '', speedCoins: '' });
+  });
+
+  it('gives a ladder answer its level and the level after it, and leaves the ladder out of the question', () => {
+    const files = studyExportFiles({
+      ...EMPTY,
+      attempts: [{
+        id: 'l1', participantCode: 'P001', gameId: 'db-game-1', context: 'SMART_BUY', skill: 'Addition', difficulty: 3,
+        questionData: {
+          type: 'column', regroupings: 2, contentVersion: 'ladder-v1',
+          ladder: { version: 'ladder-v1', level: 3, tier: 3, rules: {}, after: { version: 'ladder-v1', level: 4, meters: {} } },
+        },
+        correctAnswer: '900', selectedAnswer: '900', isCorrect: true, timedOut: false, timeMs: 9_000, hintLevel: 0,
+        pMasteryBefore: 0.94, pMasteryAfter: 0.53, predictedPCorrect: 0.8, opportunityIndex: 6, answeredAt: new Date('2026-11-25T02:00:00Z'),
+      }],
+    });
+    const [moved] = parse(files['attempts.csv']);
+    expect(moved).toMatchObject({ level: '3', levelAfter: '4', contentVersion: 'ladder-v1' });
+    expect(JSON.parse(moved.questionJson)).toEqual({ type: 'column', regroupings: 2 });
   });
 
   it('spreads snapshots into one column per skill, and gives the game\'s difficulty rating', () => {

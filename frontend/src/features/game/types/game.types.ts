@@ -385,6 +385,8 @@ export interface MasteryReport {
     totalAttempts: number;
     /** P(L) has passed the mastery threshold. */
     isMastered: boolean;
+    /** Ladder players only: the digit level (1–5) the estimate belongs to. */
+    level?: number;
   }[];
   bestSkill: SkillName;
   weakestSkill: SkillName;

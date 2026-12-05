@@ -1,5 +1,6 @@
 import type { GameState, MathChallenge, PlayerState } from './game.types';
 import type { SpeedHistorySample, SpeedSample } from './engine/speed';
+import type { LadderState, SkillLadderRecord } from '../../bkt/ladder';
 
 export interface PlayerPriors {
   /** skillName → stored P(L). */
@@ -8,6 +9,11 @@ export interface PlayerPriors {
   attempts: Record<string, number>;
   /** A study snapshot only: the training-round answer times (the Speed Duel's starting point). */
   responseTimesMs?: number[];
+  /**
+   * Ladder levels (bkt/ladder.ts), rebuilt from the last saved ladder attempt of
+   * each skill. Where present, `mastery` and `attempts` are the current level's.
+   */
+  ladder?: LadderState;
 }
 
 /** One duellist's Speed Duel outcome, saved with their answer. */
@@ -33,6 +39,11 @@ export interface AttemptRecord {
   isCorrect: boolean;
   /** A Speed Duel answer only. */
   speedDuel?: SpeedDuelRecord;
+  /**
+   * Ladder questions only: the player's whole ladder for this skill after the
+   * answer, saved inside the attempt's question data (no table change).
+   */
+  ladderAfter?: SkillLadderRecord;
 }
 
 /** A group-mate a shadow bot can copy: their code and training-round snapshot. */

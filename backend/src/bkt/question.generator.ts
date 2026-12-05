@@ -39,6 +39,8 @@ export interface GeneratedQuestion {
   correctIndex: number;
   difficulty: 1 | 2 | 3;
   skillName: string;
+  /** Ladder questions only: the digit level the question came from (see question.ladder.ts). */
+  level?: number;
 }
 
 /** Saved with every attempt, so answers to an earlier bank stay separable. */
@@ -49,7 +51,7 @@ export const MAX_VALUE = 99_999;
 
 // ---- Random Utilities ----
 
-function randInt(min: number, max: number): number {
+export function randInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
@@ -66,7 +68,7 @@ function shuffle<T>(arr: T[]): T[] {
  * Draw until `accept` passes. The fallback is a hand-checked example of the
  * tier; it is there so a run of bad luck can never issue an off-tier question.
  */
-function sample<T>(make: () => T, accept: (value: T) => boolean, fallback: T): T {
+export function sample<T>(make: () => T, accept: (value: T) => boolean, fallback: T): T {
   for (let attempt = 0; attempt < 500; attempt++) {
     const value = make();
     if (accept(value)) return value;
@@ -266,7 +268,7 @@ function makeAnswerOptions(
  * Four options for one value inside the long-division layout. Plausible errors
  * first, topped up with near misses if they collide or fall below zero.
  */
-function makeOptionsFrom(
+export function makeOptionsFrom(
   correct: number,
   misconceptions: number[],
   spread: number
@@ -344,7 +346,7 @@ const PLACES: ColumnPlace[] = [
  */
 const MISSING_DIGIT_SHARE = 0.25;
 
-interface ColumnSpec {
+export interface ColumnSpec {
   skillName: string;
   operation: '+' | '-' | '×';
   top: number;
@@ -355,9 +357,16 @@ interface ColumnSpec {
   misconceptions: number[];
   /** Whether this question may hide one digit instead of the answer. */
   mayHideDigit: boolean;
+  /**
+   * A one-step number fact (7 + 5, 12 − 5, 7 × 8). Its options come from the
+   * errors listed first and near misses, since a fact has no columns for the
+   * same-last-digit rule to protect and a 1-digit answer has no same-length
+   * alternative that keeps its last digit.
+   */
+  fact?: boolean;
 }
 
-function buildColumnQuestion(spec: ColumnSpec): GeneratedQuestion {
+export function buildColumnQuestion(spec: ColumnSpec): GeneratedQuestion {
   const { skillName, operation, top, bottom, difficulty, regroupings } = spec;
   const answer =
     operation === '+' ? top + bottom
@@ -404,7 +413,9 @@ function buildColumnQuestion(spec: ColumnSpec): GeneratedQuestion {
   return {
     questionData: { ...base, missingPosition: 'answer' },
     text: `${top} ${operation} ${bottom} = (?)`,
-    ...makeAnswerOptions(answer, spec.misconceptions),
+    ...(spec.fact
+      ? makeOptionsFrom(answer, spec.misconceptions, 3)
+      : makeAnswerOptions(answer, spec.misconceptions)),
     difficulty,
     skillName,
   };
@@ -414,7 +425,7 @@ type Pair = [number, number];
 
 // ---- 1. Addition ----
 
-function generateAddition(difficulty: 1 | 2 | 3): GeneratedQuestion {
+export function generateAddition(difficulty: 1 | 2 | 3): GeneratedQuestion {
   let pair: Pair;
 
   switch (difficulty) {
@@ -467,7 +478,7 @@ function numberWithZeros(): number {
   return randInt(2, 9) * 10_000 + thousands * 1000 + randInt(0, 9);
 }
 
-function generateSubtraction(difficulty: 1 | 2 | 3): GeneratedQuestion {
+export function generateSubtraction(difficulty: 1 | 2 | 3): GeneratedQuestion {
   let pair: Pair;
 
   switch (difficulty) {
@@ -539,7 +550,7 @@ function generateSubtraction(difficulty: 1 | 2 | 3): GeneratedQuestion {
 // number is also Year 4 content, but its full written working takes far longer
 // than a question's time limit allows.
 
-function generateMultiplication(difficulty: 1 | 2 | 3): GeneratedQuestion {
+export function generateMultiplication(difficulty: 1 | 2 | 3): GeneratedQuestion {
   let pair: Pair;
 
   switch (difficulty) {
@@ -638,7 +649,7 @@ function solvableStepIndices(steps: LongDivisionStep[]): number[] {
   return steps.map((_, i) => i).filter((i) => i >= first);
 }
 
-function generateDivision(difficulty: 1 | 2 | 3): GeneratedQuestion {
+export function generateDivision(difficulty: 1 | 2 | 3): GeneratedQuestion {
   let divisor: number;
   let dividend: number;
 
@@ -663,6 +674,20 @@ function generateDivision(difficulty: 1 | 2 | 3): GeneratedQuestion {
     }
   }
 
+  return buildDivisionQuestion(divisor, dividend, difficulty);
+}
+
+/**
+ * One step of the long-division layout for `dividend ÷ divisor`. `difficulty`
+ * is the tier: above the easy tier a subtraction or the remainder may be asked
+ * too. `factsOnly` keeps a times-table fact to its quotient digit and product.
+ */
+export function buildDivisionQuestion(
+  divisor: number,
+  dividend: number,
+  difficulty: 1 | 2 | 3,
+  factsOnly: boolean = false
+): GeneratedQuestion {
   const quotient = Math.floor(dividend / divisor);
   const remainder = dividend % divisor;
   const steps = buildDivisionSteps(dividend, divisor);
@@ -676,7 +701,7 @@ function generateDivision(difficulty: 1 | 2 | 3): GeneratedQuestion {
     quotient_digit: worked,
     product: worked.filter((i) => steps[i].quotientDigit >= 2),
   };
-  if (difficulty > 1) {
+  if (difficulty > 1 && !factsOnly) {
     stepsFor.subtraction_result = worked.filter((i) => steps[i].quotientDigit >= 1);
     if (remainder > 0 && steps[lastStep].quotientDigit >= 1) stepsFor.remainder = [lastStep];
   }

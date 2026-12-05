@@ -39,6 +39,9 @@ export function LearningReport({ report }: { report: MasteryReport }) {
                 </span>
               </div>
               <span className="learning-skill__word">{word}</span>
+              {skill.level !== undefined && (
+                <span className="learning-skill__level">Level {skill.level} of 5 · {skill.level}-digit numbers</span>
+              )}
               <small>
                 {skill.totalAttempts > 0
                   ? `${skill.totalAttempts} question${skill.totalAttempts === 1 ? '' : 's'} this game`

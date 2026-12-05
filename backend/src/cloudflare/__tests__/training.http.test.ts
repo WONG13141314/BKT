@@ -4,6 +4,7 @@ import type { AuthDatabase } from '../auth';
 import type { DatabasePlayer } from '../database';
 import type { TrainingSnapshot, TrainingState } from '../../features/study/training';
 import type { WorkerEnv } from '../types';
+import { answersAcrossLevels } from '../../bkt/ladder';
 
 const env = {
   DATABASE_URL: 'postgresql://test:test@synthetic.invalid/test',
@@ -167,7 +168,14 @@ describe('training round requests', () => {
     }
 
     expect(last).toMatchObject({ done: 12, complete: true });
-    expect(snapshots.get('pupil-1')?.attempts).toEqual({ Addition: 3, Subtraction: 3, Multiplication: 3, Division: 3 });
+    // Every answer right: placement asks at levels 3, 4 and 5 and settles on 5,
+    // so one answer sits on level 5 and two on the levels below.
+    const saved = snapshots.get('pupil-1')!;
+    expect(saved.attempts).toEqual({ Addition: 1, Subtraction: 1, Multiplication: 1, Division: 1 });
+    for (const skill of ['Addition', 'Subtraction', 'Multiplication', 'Division']) {
+      expect(saved.ladder?.[skill].level).toBe(5);
+      expect(answersAcrossLevels(saved.ladder?.[skill], saved.attempts[skill])).toBe(3);
+    }
     expect(persistence.persistAttempt).toHaveBeenCalledTimes(12);
     // Coming back shows the finished round, with no new question.
     expect((await call('/api/study/training')).data).toEqual({ total: 12, done: 12, complete: true, question: null });

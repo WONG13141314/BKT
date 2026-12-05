@@ -20,6 +20,9 @@ import { generateQuestion } from '../../bkt/question.generator';
 import { generateDistinctQuestion } from '../../bkt/question.fingerprint';
 import { updateMastery } from '../../bkt/bkt.engine';
 import { BKT_PARAMS_BY_DIFFICULTY, INITIAL_MASTERY } from '../../bkt/bkt.defaults';
+import { generateLadderQuestion } from '../../bkt/question.ladder';
+import { applyPlacementMove, startLadder, toLadderRecord, type LadderState } from '../../bkt/ladder';
+import { firstPlacementLevel, nextPlacementLevel, type PlacementAnswer } from '../../bkt/placement';
 
 /** Questions for each skill. Two answers unlock the medium tier, so three leaves one to spare. */
 export const TRAINING_PER_SKILL = 3;
@@ -42,6 +45,14 @@ export interface TrainingState {
   /** How long each in-time answer took. Shadow bots copy this pace later. */
   responseTimesMs: number[];
   recentFingerprints: string[];
+  /**
+   * Ladder placement (bkt/placement.ts): each skill's current level, which is
+   * where its next question is asked. `mastery` and `attempts` then hold the
+   * current level's values. Absent in rounds started on the original three tiers.
+   */
+  ladder?: LadderState;
+  /** The placement answers so far, per skill (a timeout counts as wrong). */
+  placement?: Record<string, PlacementAnswer[]>;
   startedAt: number;
   completedAt: number | null;
 }
@@ -66,6 +77,8 @@ export interface TrainingSnapshot {
   mastery: Record<string, number>;
   attempts: Record<string, number>;
   responseTimesMs: number[];
+  /** Ladder placement; not a database column (rebuilt from the training answers when loaded). */
+  ladder?: LadderState;
 }
 
 function shuffled<T>(items: readonly T[], random: () => number): T[] {
@@ -97,6 +110,8 @@ export function startTraining(playerId: string, now: number = Date.now()): Train
     correct: 0,
     responseTimesMs: [],
     recentFingerprints: [],
+    ladder: Object.fromEntries(ACTIVE_SKILL_NAMES.map((skill) => [skill, startLadder(firstPlacementLevel())])),
+    placement: Object.fromEntries(ACTIVE_SKILL_NAMES.map((skill) => [skill, []])),
     startedAt: now,
     completedAt: null,
   };
@@ -114,8 +129,12 @@ export function isTrainingComplete(state: TrainingState): boolean {
 export function showNextQuestion(state: TrainingState, now: number = Date.now()): TrainingState {
   if (state.current || isTrainingComplete(state)) return state;
   const skill = state.plan[state.done];
+  const level = state.ladder?.[skill]?.level;
   const generated = generateDistinctQuestion(
-    () => generateQuestion(skill, TRAINING_DIFFICULTY), state.recentFingerprints,
+    () => level !== undefined
+      ? generateLadderQuestion(skill, level, TRAINING_DIFFICULTY)
+      : generateQuestion(skill, TRAINING_DIFFICULTY),
+    state.recentFingerprints,
   );
   const current: MathChallenge = {
     // Also the id of the saved attempt, so a repeated save is recognised.
@@ -130,6 +149,7 @@ export function showNextQuestion(state: TrainingState, now: number = Date.now())
     timeLimit: QUESTION_TIME_LIMITS[TRAINING_DIFFICULTY],
     startedAt: now,
     fingerprint: generated.fingerprint,
+    ...(level !== undefined ? { level } : {}),
   };
   return {
     ...state,
@@ -174,12 +194,32 @@ export function answerTraining(
   const timeMs = Math.max(0, now - challenge.startedAt);
 
   const done = state.done + 1;
+  let mastery = { ...state.mastery, [skill]: newMastery };
+  let attempts = timedOut ? state.attempts : { ...state.attempts, [skill]: (state.attempts[skill] ?? 0) + 1 };
+  let ladder = state.ladder;
+  let placement = state.placement;
+
+  // Placement: the next question's level while this skill has questions left,
+  // then the level the skill starts the games at.
+  const placed = state.ladder?.[skill];
+  if (placed && challenge.level === placed.level) {
+    const answers = [...(state.placement?.[skill] ?? []), { level: placed.level, isCorrect }];
+    const remaining = state.plan.slice(state.done + 1).filter((s) => s === skill).length;
+    const moved = applyPlacementMove(placed, { p: newMastery, attempts: attempts[skill] ?? 0 }, nextPlacementLevel(answers, remaining));
+    mastery = { ...mastery, [skill]: moved.p };
+    attempts = { ...attempts, [skill]: moved.attempts };
+    ladder = { ...state.ladder, [skill]: moved.ladder };
+    placement = { ...state.placement, [skill]: answers };
+  }
+
   const next: TrainingState = {
     ...state,
     done,
     current: null,
-    mastery: { ...state.mastery, [skill]: newMastery },
-    attempts: timedOut ? state.attempts : { ...state.attempts, [skill]: (state.attempts[skill] ?? 0) + 1 },
+    mastery,
+    attempts,
+    ...(ladder ? { ladder } : {}),
+    ...(placement ? { placement } : {}),
     correct: state.correct + (isCorrect ? 1 : 0),
     responseTimesMs: timedOut ? state.responseTimesMs : [...state.responseTimesMs, timeMs],
     completedAt: done >= state.plan.length ? now : null,
@@ -197,6 +237,7 @@ export function answerTraining(
       previousMastery,
       newMastery,
       isCorrect,
+      ...(ladder?.[skill] ? { ladderAfter: toLadderRecord(ladder[skill], mastery[skill], attempts[skill] ?? 0) } : {}),
     },
     result: { isCorrect, timedOut, correctAnswer: challenge.options[challenge.correctIndex] ?? '' },
   };
@@ -216,5 +257,6 @@ export function trainingSnapshot(state: TrainingState): TrainingSnapshot {
     mastery: { ...state.mastery },
     attempts: { ...state.attempts },
     responseTimesMs: [...state.responseTimesMs],
+    ...(state.ladder ? { ladder: structuredClone(state.ladder) } : {}),
   };
 }

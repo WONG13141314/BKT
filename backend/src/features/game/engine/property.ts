@@ -4,6 +4,7 @@ import { GameState, PlayerState, AnswerResult, RewardResult, TileEvent } from '.
 import { SkillName, SMART_BUY_DISCOUNT, DISCOUNT_TOKEN_RATE, formatRM } from '../game.constants';
 import { BOARD_TILES, calculateRent, ownsFullColorGroup, getLevelUpCost } from '../board.config';
 import { selectChallenge } from '../../../bkt/bkt.selector';
+import { gateAttempts, ladderLevels } from '../../../bkt/ladder';
 import { buildDuel } from './duel';
 import { isSpeedDuelGame } from './speed';
 import { answerEvidence, buildAnswerResult, getCurrentPlayer, rememberIssuedQuestion, updatePlayerAfterAnswer, updatePlayerInList, updatePlayerMastery } from './players';
@@ -131,11 +132,12 @@ export function startSmartBuyChallenge(state: GameState): GameState {
     masteryStates: player.masteryStates,
     context: 'SMART_BUY',
     consecutiveFailures: player.consecutiveFailures,
-    skillAttempts: player.skillAttempts,
+    skillAttempts: gateAttempts(player),
     propertySkillTheme: tile?.skillTheme as SkillName | undefined,
     recentQuestionFingerprints: player.recentQuestionFingerprints,
     recentSkillHistory: player.recentIssuedSkills,
     previousDifficultyBySkill: player.lastQuestionDifficulty,
+    levelBySkill: ladderLevels(player),
   });
 
   return {

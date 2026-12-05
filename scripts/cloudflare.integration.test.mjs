@@ -662,7 +662,18 @@ test('Cloudflare runtime preserves auth, multiplayer gameplay and durable recove
       assert.equal(warmup.rows.length, 12);
       assert.ok(warmup.rows.every((row) => row.context === 'WARMUP' && row.gameId === null));
       const snapshots = await fixture.postgres.query('SELECT attempts FROM study_snapshots WHERE "playerId" = $1', [pupil.data.player.id]);
-      assert.deepEqual(snapshots.rows, [{ attempts: { Addition: 3, Subtraction: 3, Multiplication: 3, Division: 3 } }]);
+      assert.equal(snapshots.rows.length, 1);
+      // On the ladder each skill's three answers are spread over the levels placement
+      // visited: the snapshot holds the current level's count, the attempts the rest.
+      const ladders = await fixture.postgres.query(
+        `SELECT DISTINCT ON ("skillId") "questionData"->'ladder'->'after' AS after FROM question_attempts
+          WHERE "playerId" = $1 AND context = 'WARMUP' ORDER BY "skillId", "answeredAt" DESC, id DESC`,
+        [pupil.data.player.id]);
+      assert.equal(ladders.rows.length, 4);
+      for (const { after } of ladders.rows) {
+        const saved = typeof after === 'string' ? JSON.parse(after) : after;
+        assert.equal(Object.values(saved.meters).reduce((sum, meter) => sum + meter.attempts, 0), 3);
+      }
 
       // Shadow bots copy the pupil's group-mates: here one classmate in G01 has
       // finished training, so one bot copies them and the other stays ordinary.

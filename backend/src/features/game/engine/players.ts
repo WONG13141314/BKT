@@ -5,6 +5,7 @@ import { SkillName, ANSWER_NETWORK_GRACE_MS, MAX_HINTS_PER_MATCH } from '../game
 import { updateMastery } from '../../../bkt/bkt.engine';
 import { getAdjustedParams, RECENT_SKILL_HISTORY_LIMIT } from '../../../bkt/bkt.selector';
 import { INITIAL_MASTERY } from '../../../bkt/bkt.defaults';
+import { stepLadder, type LadderRules, type Level } from '../../../bkt/ladder';
 import { buildWorkedFeedback } from '../../../bkt/feedback';
 import { isDuelSideComplete } from './duel';
 import { isSpeedDuelGame, rememberAnswerSpeed } from './speed';
@@ -152,13 +153,17 @@ export function applyAnswerToPlayer(
   isCorrect: boolean,
   newMastery: number,
   timedOut: boolean = false,
-  assisted: boolean = false
+  assisted: boolean = false,
+  /** The answered question's tier and, for a ladder question, its digit level. */
+  question?: { difficulty?: 1 | 2 | 3; level?: Level },
+  /** Ladder rules; the simulation varies them, the game uses the defaults. */
+  rules?: LadderRules
 ): Partial<PlayerState> {
   const playedByBot = player.autopilot === true;
   const noEvidence = timedOut || assisted || playedByBot;
   // An away learner's score and streak are their own: the shown score and the
   // saved game_players totals must not include answers a bot gave for them.
-  return {
+  const patch = {
     totalQuestions: player.totalQuestions + (playedByBot ? 0 : 1),
     totalCorrect: isCorrect && !playedByBot ? player.totalCorrect + 1 : player.totalCorrect,
     streak: playedByBot ? player.streak : isCorrect ? player.streak + 1 : 0,
@@ -175,12 +180,29 @@ export function applyAnswerToPlayer(
         : isCorrect ? 0 : (player.consecutiveFailures[skillName] ?? 0) + 1,
     },
   };
+
+  // Ladder: an independent answer at the current level may move the player up
+  // or down a level. A shadow bot keeps its classmate's snapshot, as above.
+  const ladder = player.ladder?.[skillName];
+  if (!ladder || noEvidence || player.shadow || question?.level !== ladder.level || !question.difficulty) return patch;
+  const step = stepLadder(ladder, {
+    p: newMastery,
+    attempts: patch.skillAttempts[skillName],
+    failures: patch.consecutiveFailures[skillName],
+  }, { isCorrect, tier: question.difficulty }, rules);
+  return {
+    ...patch,
+    masteryStates: { ...patch.masteryStates, [skillName]: step.p },
+    skillAttempts: { ...patch.skillAttempts, [skillName]: step.attempts },
+    consecutiveFailures: { ...patch.consecutiveFailures, [skillName]: step.failures },
+    ladder: { ...player.ladder, [skillName]: step.ladder },
+  };
 }
 
 export function updatePlayerAfterAnswer(
   state: GameState,
   isCorrect: boolean,
-  challenge: { skillName: string; hintRequestedAt?: number; timeLimit?: number; difficulty?: 1 | 2 | 3 },
+  challenge: { skillName: string; hintRequestedAt?: number; timeLimit?: number; difficulty?: 1 | 2 | 3; level?: Level },
   newMastery: number,
   timedOut: boolean = false,
   /** How long the answer took; in a Speed Duel game it teaches the player's usual time. */
@@ -189,7 +211,7 @@ export function updatePlayerAfterAnswer(
   return updatePlayerInList(state.players, state.currentPlayerIndex, (p) => ({
     ...p,
     ...applyAnswerToPlayer(p, challenge.skillName, isCorrect, newMastery, timedOut,
-      challenge.hintRequestedAt !== undefined),
+      challenge.hintRequestedAt !== undefined, challenge),
     ...(isSpeedDuelGame(state) && challenge.timeLimit && challenge.difficulty ? rememberAnswerSpeed(p, {
       timeMs, question: { timeLimit: challenge.timeLimit, difficulty: challenge.difficulty },
       timedOut, hinted: challenge.hintRequestedAt !== undefined,
