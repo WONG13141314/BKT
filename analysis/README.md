@@ -7,12 +7,13 @@ Each follows the plan in Chapter 3 of the dissertation.
 | Script | Plan | What it does |
 |---|---|---|
 | `backend/src/simulation/simulate.ts` | #19 | Pre-study simulation (ADEMP): the game's real BKT selection vs fixed medium vs an oracle, on simulated pupils; training size and questions per game; datasets for parameter recovery |
+| `backend/src/simulation/ladderStudy.ts` | #19 | Ladder simulation (ADEMP): the three original tiers vs the 1–5 digit ladder vs an oracle, for younger, primary and older pupils; placement rules; grid over carry-over k and the move-up line |
 | `analysis/sim_recovery.py` | #19 | Can pyBKT recover known parameters from a study-sized dataset? |
 | `analysis/sim_speed_duel.py` | — | Speed Duel fairness: are duels against shadow bots as winnable as against classmates, even if the bots' speed guess is wrong? Does guessing fast ever pay? |
-| `analysis/rq1_suitability.py` | #20 | RQ1: share of pupils within 60–85% right, sensitivity analyses, year groups, skills, challenge ratings |
+| `analysis/rq1_suitability.py` | #20 | RQ1: share of pupils within 60–85% right, sensitivity analyses, year groups, skills, digit levels, challenge ratings |
 | `analysis/rq2_engagement.R` | #21 | RQ2: linear mixed model of engagement by mode (lmerTest), checks, ordinal model, play again, preference, waiting/hints/wins, Speed Duel equivalence check (TOST) |
-| `analysis/rq3_prediction.py` | #22 | RQ3: replay check, pyBKT refit (standard and per tier), 5-fold CV by pupil, AUC/RMSE, pupil bootstrap, selection check; sensitivity with rapid guesses left out |
-| `backend/src/simulation/syntheticStudy.ts` | — | A synthetic study export (test data, not pupils) to try every script before the real study |
+| `analysis/rq3_prediction.py` | #22 | RQ3: replay check (one estimate per skill and digit level), carry-over k by maximum likelihood, pyBKT refit (standard and per tier), 5-fold CV by pupil, AUC/RMSE, pupil bootstrap, selection check; sensitivity with rapid guesses left out |
+| `backend/src/simulation/syntheticStudy.ts` | — | A synthetic study export (test data, not pupils, playing on the ladder) to try every script before the real study |
 | `analysis/tests/test_pipeline.py` | — | Runs every script on synthetic data and checks the results |
 
 Results go to `analysis/output/`, which git ignores: real results hold pupil data.

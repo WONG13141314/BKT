@@ -61,7 +61,7 @@ export interface SessionResult {
   snapshot: { mastery: Record<string, number>; attempts: Record<string, number> };
 }
 
-function drawContext(mix: QuestionMix, random: Random): GameContext {
+export function drawContext(mix: QuestionMix, random: Random): GameContext {
   let ticket = random();
   for (const [context, share] of Object.entries(mix.share) as Array<[GameContext, number]>) {
     ticket -= share;

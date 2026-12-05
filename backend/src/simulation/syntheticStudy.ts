@@ -6,7 +6,8 @@
 // test them end to end, this builds a whole simulated study: participants in
 // groups of four, each with a training round and two games in counterbalanced
 // order, and writes it with the export's own code (studyExportFiles), so every
-// file and column is the same as in a real download.
+// file and column is the same as in a real download. Pupils play on the ladder
+// (bkt/ladder.ts) as the study will: a placement round, then two games.
 //
 // The simulated engagement has a known effect of mode, so the RQ2 script can
 // be checked to find it. It is a test fixture: none of it is real data.
@@ -16,15 +17,15 @@
 // ============================================
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { makePupil, normal, seededRandom, shuffle, type Random } from './learners';
-import { runSession, STUDY_DESIGN, type SimAttempt } from './session';
+import { normal, seededRandom, shuffle, type Random } from './learners';
+import { makeLadderPupil, runLadderSession, type LadderAttempt, type LadderSnapshot } from './ladderStudy';
 import type { QuestionMix } from './questionMix';
 import { studyExportFiles, studyExportReadme, type StudyExportRows } from '../features/study/export';
-import { generateQuestion } from '../bkt/question.generator';
+import { generateLadderQuestion, LADDER_CONTENT_VERSION } from '../bkt/question.ladder';
+import { DEFAULT_LADDER_RULES, LADDER_VERSION } from '../bkt/ladder';
 import { QUESTION_TIME_LIMITS, QUESTION_TIMING_POLICY_VERSION, SPEED_USUAL_SHARE } from '../features/game/game.constants';
 import { duelSpeedResult } from '../features/game/engine/speed';
 import { BKT_PARAMS_VERSION } from '../bkt/bkt.defaults';
-import { QUESTION_CONTENT_VERSION } from '../bkt/question.generator';
 
 /** The mode effect built into the simulated engagement, on the 1–5 face scale. */
 export const TRUE_MODE_EFFECT = 0.25;
@@ -67,12 +68,16 @@ export function syntheticStudyRows({ pupils, seed, start }: SyntheticStudyOption
       rows.groups.push({ code: groupCode, session: 1 + Math.floor(g / 6), firstMode, createdAt: at(g) });
       const members = Array.from({ length: 4 }, (_, k) => g * 4 + k).filter((i) => i < pupils);
       const groupEffect = normal(random) * 0.15;
-      const roster = members.map((i) => ({ i, code: code(i), pupil: makePupil(code(i), i % 3 === 0 ? 'bkt' : 'gradual', random), engagement: normal(random) * 0.5 }));
+      const roster = members.map((i) => ({ i, code: code(i), pupil: makeLadderPupil(code(i), i % 3 === 0 ? 'chain' : 'gradual', 'primary', random), engagement: normal(random) * 0.5 }));
 
-      // Training and both games for each pupil, from the game's own rules.
-      const sessions = roster.map((r) => ({ ...r, result: runSession(r.pupil, { ...STUDY_DESIGN, policy: 'bkt' }, TYPICAL_MIX, random) }));
+      // Placement and both games for each pupil, from the game's own rules.
+      const sessions = roster.map((r) => {
+        const out: { snapshot?: LadderSnapshot } = {};
+        const attempts = runLadderSession(r.pupil, { policy: 'ladder', length: 'study', rules: DEFAULT_LADDER_RULES }, TYPICAL_MIX, random, out);
+        return { ...r, result: { attempts, snapshot: out.snapshot! } };
+      });
       for (const s of sessions) {
-        rows.participants.push({ participantCode: s.code, yearGroup: s.pupil.yearGroup, groupCode, trainingComplete: true, createdAt: at(g) });
+        rows.participants.push({ participantCode: s.code, yearGroup: s.pupil.yearGroup ?? 5, groupCode, trainingComplete: true, createdAt: at(g) });
         rows.snapshots.push({
           participantCode: s.code, mastery: s.result.snapshot.mastery, attempts: s.result.snapshot.attempts,
           responseTimesMs: s.result.attempts.filter((a) => a.phase === 'training' && !a.timedOut).map(() => 4000 + Math.floor(random() * 14000)),
@@ -144,13 +149,13 @@ export function syntheticStudyRows({ pupils, seed, start }: SyntheticStudyOption
   }
 }
 
-function addAttempts(rows: StudyExportRows, participantCode: string, attempts: SimAttempt[], gameId: string | null, start: Date, random: Random, nextId: () => string) {
+function addAttempts(rows: StudyExportRows, participantCode: string, attempts: LadderAttempt[], gameId: string | null, start: Date, random: Random, nextId: () => string) {
   const seen = new Map<string, number>();
   // Count earlier answers on each skill (all of them, as the database's opportunity index does).
   for (const row of rows.attempts) if (row.participantCode === participantCode) seen.set(String(row.skill), (seen.get(String(row.skill)) ?? 0) + 1);
   let clock = start.getTime();
   for (const a of attempts) {
-    const question = generateQuestion(a.skill, a.tier);
+    const question = generateLadderQuestion(a.skill, a.level, a.tier);
     const limit = QUESTION_TIME_LIMITS[a.tier];
     const wrong = question.options.filter((_, i) => i !== question.correctIndex);
     const timeMs = a.timedOut ? limit * 1000 : Math.round(3000 + random() * (limit * 1000 - 4000));
@@ -169,7 +174,8 @@ function addAttempts(rows: StudyExportRows, participantCode: string, attempts: S
     rows.attempts.push({
       id: nextId(), participantCode, gameId, context: a.context, skill: a.skill, difficulty: a.tier,
       questionData: {
-        ...question.questionData, contentVersion: QUESTION_CONTENT_VERSION, bktParamsVersion: BKT_PARAMS_VERSION,
+        ...question.questionData, contentVersion: LADDER_CONTENT_VERSION, bktParamsVersion: BKT_PARAMS_VERSION,
+        ladder: { version: LADDER_VERSION, level: a.level, tier: a.tier, rules: DEFAULT_LADDER_RULES, after: a.ladderAfter ?? null },
         timingPolicy: { version: QUESTION_TIMING_POLICY_VERSION, timeLimitSeconds: limit },
         hintUsage: { version: 'worked-step-v2', requestedAt: null },
         ...(speedDuel ? { speedDuel } : {}),

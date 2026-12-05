@@ -7,6 +7,8 @@ Follows Chapter 3.6.1:
     above the 60-85% target range; the rest are reported but not classified.
   * Sensitivity analyses: timeouts counted as wrong; then hinted answers too.
   * Results by year group, and per skill where a pupil has 5 or more answers.
+  * On the ladder: answers and right-answer rate by digit level, and how often
+    pupils moved up or down a level during the games (descriptive).
   * Difficulty ratings (one per game: too easy / just right / too hard): do
     pupils within the range answer "just right" more often than those outside
     it, and do the ratings follow the right-answer rate in that game?
@@ -119,6 +121,21 @@ def main() -> None:
                 skill_rows.append({"skill": skill, "pupils_with_5plus": len(group), "within_share": round(p, 3) if len(group) else "",
                                    "ci95": f"{low:.3f}-{high:.3f}" if len(group) else "", "mean_rate": round(group["rate"].mean(), 3) if len(group) else ""})
             report += ["## Per skill (pupils with 5 or more answers on the skill)", "", markdown_table(pd.DataFrame(skill_rows)), ""]
+
+            # By digit level (ladder data): where the questions were asked, and how often they were answered right.
+            if (answers["level"] > 0).any():
+                level_rows = []
+                for level, group in answers.groupby("level"):
+                    p, low, high = wilson(int(group["right"].sum()), len(group))
+                    level_rows.append({"level": f"{int(level)}-digit", "answers": len(group), "pupils": group["participantCode"].nunique(),
+                                       "right_rate": round(p, 3), "ci95": f"{low:.3f}-{high:.3f}"})
+                moves = data.attempts[data.attempts["phase"] == "game"]
+                up = int((moves["levelAfter"] > moves["level"]).sum())
+                down = int((moves["levelAfter"] < moves["level"]).sum())
+                report += ["## By digit level (in-game answers)", "",
+                           "Answers pooled over pupils (not independent; descriptive only).", "",
+                           markdown_table(pd.DataFrame(level_rows)), "",
+                           f"Level moves during the games: {up} up, {down} down.", ""]
 
     report += ["## Sensitivity analyses", "", markdown_table(pd.DataFrame(summary_rows)), ""]
 

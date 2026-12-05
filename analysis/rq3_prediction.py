@@ -22,10 +22,19 @@ Follows Chapter 3.6.3:
      asked (a check that the replay copies the rules). With the refined
      parameters they show how many in-game questions would change tier, and
      whether the predicted success of the questions moves into 60-85%.
-  5. Sensitivity (--sensitivity): timeouts counted as wrong answers; hinted
+  5. Carry-over (ladder data only). The share k of the level below that a new
+     level starts from is estimated by maximum likelihood: the game's replay
+     with the frozen BKT values predicts the answers on carried-over levels for
+     each k on a grid (0 to 1), and the k with the lowest log loss is kept, with
+     a pupil-bootstrap 95% interval. k = 0 means a new level starts from the
+     beginner prior; k = 1, from the full estimate of the level below.
+  6. Sensitivity (--sensitivity): timeouts counted as wrong answers; hinted
      answers counted as wrong; very fast answers (rapid guesses, below 10% of
      the mean answer time for that tier: Wise & Ma's normative threshold) left
      out, since a Speed Duel could tempt a rushed guess.
+
+On the ladder (level column filled) every digit level has its own estimate,
+as in the game; level moves are taken from the log (levelAfter).
 
 Usage:  python analysis/rq3_prediction.py <export.zip or folder> [--out folder]
         [--num-fits 20] [--folds 5] [--bootstrap 1000] [--sensitivity]
@@ -41,7 +50,8 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
-from mathopoly_data import (GUESS_SLIP, INITIAL_MASTERY, LEARN, SKILLS, bkt_update, load_export, markdown_table)
+from mathopoly_data import (CARRY_OVER, CLAMP, GUESS_SLIP, INITIAL_MASTERY, LEARN, SKILLS, bkt_update, carry_over, load_export,
+                            markdown_table, tiers_at)
 
 ORIGINAL = {skill: {"prior": INITIAL_MASTERY, "learn": LEARN, "gs": dict(GUESS_SLIP)} for skill in SKILLS}
 RULES = {
@@ -83,13 +93,71 @@ def with_evidence(attempts: pd.DataFrame, rule: str) -> pd.DataFrame:
     return a
 
 
-def replay(params: dict, pupil: pd.DataFrame) -> tuple[np.ndarray, dict]:
+class Meters:
+    """One estimate and answer count per (skill, level), as the ladder keeps them.
+
+    Level 0 is the original three tiers (one estimate per skill). A level is
+    reached by the move the game logged (levelAfter): moving up starts the new
+    level from a share k of the level below (carry-over, once per level climbed), moving down to a level
+    never seen starts it from the prior; a level seen before resumes where it was.
+    """
+
+    def __init__(self, params: dict, k: float):
+        self.params, self.k = params, k
+        self.p: dict = {}
+        self.n: dict = {}
+        self.carried: set = set()
+        self.current = {skill: None for skill in SKILLS}
+
+    def copy(self) -> "Meters":
+        other = Meters(self.params, self.k)
+        other.p, other.n, other.carried, other.current = dict(self.p), dict(self.n), set(self.carried), dict(self.current)
+        return other
+
+    def at(self, skill: str, level: int) -> tuple:
+        key = (skill, level)
+        if key not in self.p:
+            # Clamped as the game clamps every estimate (a refit can put the prior at 0).
+            self.p[key], self.n[key] = min(CLAMP[1], max(CLAMP[0], self.params[skill]["prior"])), 0
+        return key
+
+    def move(self, skill: str, level: int, after: int) -> None:
+        """Apply the logged level change after an answer."""
+        self.current[skill] = after
+        if after == level:
+            return
+        new = (skill, after)
+        if new not in self.p:
+            prior = min(CLAMP[1], max(CLAMP[0], self.params[skill]["prior"]))
+            # A climb carries the estimate once per level (placement can climb two at once).
+            p = self.p[(skill, level)]
+            for _ in range(max(0, after - level)):
+                p = carry_over(p, self.k, prior)
+            self.p[new] = p if after > level else prior
+            self.n[new] = 0
+            if after > level:
+                self.carried.add(new)
+
+    def now(self, skill: str) -> tuple:
+        """The skill's current level's estimate and answer count."""
+        level = self.current[skill] if self.current[skill] is not None else 0
+        key = (skill, level)
+        return self.p.get(key, self.params[skill]["prior"]), self.n.get(key, 0)
+
+    def gate(self, skill: str) -> int:
+        """The answer count that unlocks harder tiers: the skill's answers on every level."""
+        return sum(n for (s, _), n in self.n.items() if s == skill)
+
+
+def replay(params: dict, pupil: pd.DataFrame, k: float = CARRY_OVER, carried: np.ndarray | None = None) -> tuple[np.ndarray, dict]:
     """The game's predictions for one pupil's answers, in order, and the training snapshot.
 
     The training round starts from each skill's starting value; every game starts
-    again from the training snapshot, as a study game does.
+    again from the training snapshot, as a study game does. Each digit level has
+    its own estimate (see Meters). If `carried` is given, it marks the answers
+    on a level that was started by carry-over (the answers that tell us about k).
     """
-    mastery = {skill: params[skill]["prior"] for skill in SKILLS}
+    meters = Meters(params, k)
     predictions = np.empty(len(pupil))
     snapshot = None
     game_ids = list(dict.fromkeys(pupil.loc[pupil["phase"] == "game", "gameId"]))
@@ -97,18 +165,24 @@ def replay(params: dict, pupil: pd.DataFrame) -> tuple[np.ndarray, dict]:
     positions = {index: i for i, index in enumerate(pupil.index)}
     for b, block in enumerate(blocks):
         if b == 1:
-            snapshot = dict(mastery)
+            snapshot = meters.copy()
         if b >= 1:
-            mastery = dict(snapshot)
+            meters = snapshot.copy()
         for index in block:
             row = pupil.loc[index]
-            skill = row["skill"]
+            skill, level = row["skill"], int(row["level"])
+            key = meters.at(skill, level)
             guess, slip = tier_gs(params[skill], int(row["difficulty"]))
-            current = mastery[skill]
+            current = meters.p[key]
             predictions[positions[index]] = current * (1 - slip) + (1 - current) * guess
+            if carried is not None:
+                carried[positions[index]] = key in meters.carried
             if row["evidence"]:
-                mastery[skill] = bkt_update(current, bool(row["outcome"]), guess, slip, params[skill]["learn"])
-    return predictions, (snapshot if snapshot is not None else dict(mastery))
+                meters.p[key] = bkt_update(current, bool(row["outcome"]), guess, slip, params[skill]["learn"])
+                meters.n[key] += 1
+            meters.move(skill, level, int(row["levelAfter"]))
+    end = snapshot if snapshot is not None else meters
+    return predictions, {skill: end.now(skill)[0] for skill in SKILLS}
 
 
 # ---- The game's tier rules (backend/src/bkt/bkt.selector.ts) ----
@@ -117,8 +191,12 @@ MIN_ATTEMPTS_MEDIUM, MIN_ATTEMPTS_HARD = 2, 5
 TARGET = (0.60, 0.85)
 
 
-def choose_tier(skill: str, context: str, mastery: dict, attempts: dict, previous: int | None, failures: int) -> int:
-    """The tier the game gives for this skill now, in the selector's order of rules."""
+def choose_tier(skill: str, context: str, mastery: dict, attempts: dict, previous: int | None, failures: int, level: int = 0) -> int:
+    """The tier the game gives for this skill now, in the selector's order of rules.
+
+    `mastery` and `attempts` are each skill's current-level values; on the ladder
+    the tier is kept inside the level last (levels 1 and 2 have two tiers).
+    """
     m, n = mastery[skill], attempts[skill]
     tier = 1 if m < BAND_MEDIUM else 2 if m < BAND_HARD else 3
     if n < MIN_ATTEMPTS_MEDIUM:
@@ -138,41 +216,52 @@ def choose_tier(skill: str, context: str, mastery: dict, attempts: dict, previou
             tier = min(tier, 2)
     if previous is not None:
         tier = min(tier, previous + 1)
+    if level:
+        tier = min(tier, tiers_at(level))
     return tier
 
 
-def replay_selection(params: dict, pupil: pd.DataFrame) -> list[dict]:
+def replay_selection(params: dict, pupil: pd.DataFrame, k: float = CARRY_OVER) -> list[dict]:
     """For each in-game question: the tier these parameters would choose, and the predicted success.
 
-    The skill is kept as asked (only the tier is re-chosen), and mastery follows
-    the pupil's real answers. Each game starts from the training snapshot, with
-    no earlier tier and no run of wrong answers, as a study game does.
+    The skill and digit level are kept as asked (only the tier is re-chosen), and
+    mastery follows the pupil's real answers. Each game starts from the training
+    snapshot, with no earlier tier and no run of wrong answers, as a study game does.
     """
-    mastery = {s: params[s]["prior"] for s in SKILLS}
-    attempts = {s: 0 for s in SKILLS}
+    meters = Meters(params, k)
     for _, row in pupil[pupil["phase"] == "training"].iterrows():
-        guess, slip = tier_gs(params[row["skill"]], int(row["difficulty"]))
+        skill, level = row["skill"], int(row["level"])
+        key = meters.at(skill, level)
+        guess, slip = tier_gs(params[skill], int(row["difficulty"]))
         if row["evidence"]:
-            mastery[row["skill"]] = bkt_update(mastery[row["skill"]], bool(row["outcome"]), guess, slip, params[row["skill"]]["learn"])
-            attempts[row["skill"]] += 1
-    snapshot = (dict(mastery), dict(attempts))
+            meters.p[key] = bkt_update(meters.p[key], bool(row["outcome"]), guess, slip, params[skill]["learn"])
+            meters.n[key] += 1
+        meters.move(skill, level, int(row["levelAfter"]))
+    snapshot = meters
     out = []
     for game_id in dict.fromkeys(pupil.loc[pupil["phase"] == "game", "gameId"]):
-        mastery, attempts = dict(snapshot[0]), dict(snapshot[1])
+        meters = snapshot.copy()
         previous: dict = {}
         failures = {s: 0 for s in SKILLS}
         for _, row in pupil[pupil["gameId"] == game_id].iterrows():
-            skill, asked = row["skill"], int(row["difficulty"])
-            chosen = choose_tier(skill, row["context"], mastery, attempts, previous.get(skill), failures[skill])
+            skill, asked, level = row["skill"], int(row["difficulty"]), int(row["level"])
+            key = meters.at(skill, level)
+            meters.current[skill] = level
+            mastery = {s: meters.now(s)[0] for s in SKILLS}
+            attempts = {s: meters.gate(s) for s in SKILLS}
+            chosen = choose_tier(skill, row["context"], mastery, attempts, previous.get(skill), failures[skill], level)
             predict = lambda tier: (lambda g, s: mastery[skill] * (1 - s) + (1 - mastery[skill]) * g)(*tier_gs(params[skill], tier))
-            out.append({"participantCode": row["participantCode"], "asked": asked, "chosen": chosen,
+            out.append({"participantCode": row["participantCode"], "level": level, "asked": asked, "chosen": chosen,
                         "predicted_asked": predict(asked), "predicted_chosen": predict(chosen)})
             previous[skill] = chosen
             if row["evidence"]:
                 guess, slip = tier_gs(params[skill], asked)
-                mastery[skill] = bkt_update(mastery[skill], bool(row["outcome"]), guess, slip, params[skill]["learn"])
-                attempts[skill] += 1
+                meters.p[key] = bkt_update(meters.p[key], bool(row["outcome"]), guess, slip, params[skill]["learn"])
+                meters.n[key] += 1
                 failures[skill] = 0 if row["outcome"] else failures[skill] + 1
+            if int(row["levelAfter"]) != level:
+                failures[skill] = 0
+            meters.move(skill, level, int(row["levelAfter"]))
     return out
 
 
@@ -188,12 +277,60 @@ def tier_gs(skill_params: dict, tier: int) -> tuple[float, float]:
     return (float(np.mean([g for g, _ in known])), float(np.mean([s for _, s in known])))
 
 
-def replay_all(params: dict, attempts: pd.DataFrame) -> pd.Series:
+def replay_all(params: dict, attempts: pd.DataFrame, k: float = CARRY_OVER) -> pd.Series:
     out = pd.Series(np.nan, index=attempts.index)
     for _, pupil in attempts.groupby("participantCode", sort=False):
-        predictions, _ = replay(params, pupil)
+        predictions, _ = replay(params, pupil, k)
         out.loc[pupil.index] = predictions
     return out
+
+
+def carried_rows(attempts: pd.DataFrame, k: float = CARRY_OVER) -> pd.Series:
+    """True for answers on a level that was started by carry-over."""
+    out = pd.Series(False, index=attempts.index)
+    for _, pupil in attempts.groupby("participantCode", sort=False):
+        mark = np.zeros(len(pupil), dtype=bool)
+        replay(ORIGINAL, pupil, k, mark)
+        out.loc[pupil.index] = mark
+    return out
+
+
+K_GRID = np.round(np.arange(0.0, 1.0001, 0.05), 2)
+
+
+def estimate_carry_over(attempts: pd.DataFrame, reps: int, seed: int) -> tuple[pd.DataFrame, float, float, float, int, int]:
+    """k by maximum likelihood on the answers it affects, with a pupil-bootstrap 95% interval.
+
+    Only answers on a level started by carry-over depend on k. For each k on a
+    grid the game's own replay (frozen BKT values) predicts them; the k with the
+    lowest log loss (the highest likelihood) is the estimate.
+    """
+    mask = carried_rows(attempts) & attempts["evidence"]
+    pupils = attempts.loc[mask, "participantCode"]
+    y = attempts.loc[mask, "outcome"].to_numpy()
+    losses = []
+    for k in K_GRID:
+        p = np.clip(replay_all(ORIGINAL, attempts, float(k))[mask].to_numpy(), 1e-6, 1 - 1e-6)
+        losses.append(-(y * np.log(p) + (1 - y) * np.log(1 - p)))
+    losses = np.array(losses)
+    if losses.shape[1] == 0:
+        return pd.DataFrame(), float("nan"), float("nan"), float("nan"), 0, 0
+    # Per-pupil sums, so a bootstrap resample is a weighted sum.
+    codes = pd.Index(pupils.unique())
+    member = codes.get_indexer(pupils)
+    per_pupil = np.zeros((len(K_GRID), len(codes)))
+    np.add.at(per_pupil.T, member, losses.T)
+    counts = np.bincount(member, minlength=len(codes))
+    mean_loss = per_pupil.sum(axis=1) / counts.sum()
+    best = float(K_GRID[int(np.argmin(mean_loss))])
+    rng = np.random.default_rng(seed)
+    draws = []
+    for _ in range(reps):
+        weight = np.bincount(rng.integers(0, len(codes), len(codes)), minlength=len(codes))
+        draws.append(K_GRID[int(np.argmin(per_pupil @ weight / max(1, counts @ weight)))])
+    low, high = np.percentile(draws, [2.5, 97.5]) if draws else (float("nan"), float("nan"))
+    table = pd.DataFrame({"k": K_GRID, "log loss": np.round(mean_loss, 4)})
+    return table, best, float(low), float(high), int(mask.sum()), len(codes)
 
 
 def fit_pybkt(attempts: pd.DataFrame, tiered: bool, num_fits: int, seed: int) -> dict:
@@ -203,7 +340,9 @@ def fit_pybkt(attempts: pd.DataFrame, tiered: bool, num_fits: int, seed: int) ->
     rows = attempts[attempts["evidence"]]
     data = pd.DataFrame({
         "order_id": np.arange(len(rows)),
-        "user_id": rows["participantCode"].to_numpy(),
+        # Each digit level has its own estimate, so its answers form their own
+        # sequence; guess, slip and learning are shared across the levels.
+        "user_id": (rows["participantCode"].astype(str) + "|L" + rows["level"].astype(str)).to_numpy(),
         "skill_name": rows["skill"].to_numpy(),
         "correct": rows["outcome"].to_numpy(),
         "difficulty": rows["difficulty"].astype(str).to_numpy(),
@@ -331,6 +470,19 @@ def main() -> None:
     if not gap < 1e-6:
         (out / "rq3_report.md").write_text("\n".join(report + ["**Replay check FAILED: stopping.**"]) + "\n", encoding="utf-8")
         raise SystemExit(f"Replay does not reproduce the logged predictions (largest gap {gap}).")
+
+    # 1b. How much carries over to a new level (ladder data only).
+    if (main_rows["level"] > 0).any():
+        k_table, k_best, k_low, k_high, k_answers, k_pupils = estimate_carry_over(main_rows, args.bootstrap, args.seed)
+        if k_answers:
+            k_table.to_csv(out / "carry_over.csv", index=False)
+            report += ["## 1b. Carry-over between levels", "",
+                       f"{k_answers} independent answers from {k_pupils} pupils were on a level started by carry-over "
+                       f"(the game used k = {CARRY_OVER}).", "",
+                       f"Estimated k (lowest log loss): **{k_best:.2f}**, 95% pupil-bootstrap interval {k_low:.2f} to {k_high:.2f}.", "",
+                       markdown_table(k_table), ""]
+        else:
+            report += ["## 1b. Carry-over between levels", "", "No answers on a level started by carry-over.", ""]
 
     summaries = []
     if args.sensitivity:

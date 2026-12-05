@@ -95,6 +95,10 @@ class AnalysisPipeline(unittest.TestCase):
             "--num-fits", "1", "--folds", "3", "--bootstrap", "50", "--sensitivity")
         report = (out / "rq3_report.md").read_text(encoding="utf-8")
         self.assertIn("Largest gap between replayed and logged predictions", report)
+        # The synthetic pupils play on the ladder, so k is estimated from their answers.
+        self.assertIn("## 1b. Carry-over between levels", report)
+        self.assertIn("Estimated k (lowest log loss)", report)
+        self.assertTrue((out / "carry_over.csv").exists())
         self.assertNotIn("FAILED", report)
         summary = rows(out / "summary.csv")[0]
         for column in ("AUC original", "AUC baseline", "AUC standard", "AUC tiered"):

@@ -25,6 +25,22 @@ LEARN = 0.10
 GUESS_SLIP = {1: (0.30, 0.05), 2: (0.25, 0.10), 3: (0.20, 0.10)}
 CLAMP = (0.001, 0.999)
 
+# The ladder (backend/src/bkt/ladder.ts, ladder-v1): five digit levels per skill,
+# each with its own estimate. A level reached by moving up starts from a share k
+# of the progress on the level below; one reached by moving down, from the prior.
+CARRY_OVER = 0.5
+# Medium and hard questions unlock on the skill's answers at every level (ladder.ts gateAttempts).
+
+
+def tiers_at(level: int) -> int:
+    """Levels 1 and 2 have two tiers; levels 3 to 5 (and the original three tiers, level 0) have three."""
+    return 2 if 1 <= level <= 2 else 3
+
+
+def carry_over(p_below: float, k: float = CARRY_OVER, prior: float = INITIAL_MASTERY) -> float:
+    """Where a level reached by moving up starts (ladder.ts carryOver)."""
+    return min(CLAMP[1], max(CLAMP[0], prior + k * max(0.0, p_below - prior)))
+
 FILES = ["participants", "groups", "group_changes", "games", "game_players", "attempts", "snapshots", "feedback"]
 
 
@@ -62,6 +78,12 @@ def load_export(path: str | Path) -> Export:
     a["answeredAt"] = pd.to_datetime(a["answeredAt"], utc=True)
     a["difficulty"] = a["difficulty"].astype(int)
     a["hintLevel"] = a["hintLevel"].fillna(0).astype(int)
+    # Digit level (1-5) asked and after the answer; 0 = the original three tiers (no ladder).
+    for column in ("level", "levelAfter"):
+        if column not in a.columns:
+            a[column] = np.nan
+    a["level"] = pd.to_numeric(a["level"], errors="coerce").fillna(0).astype(int)
+    a["levelAfter"] = pd.to_numeric(a["levelAfter"], errors="coerce").fillna(a["level"]).astype(int)
     a["phase"] = np.where(a["context"] == "WARMUP", "training", "game")
     # Time order within each pupil; the opportunity index breaks exact ties.
     tables["attempts"] = a.sort_values(["participantCode", "answeredAt", "opportunityIndex"], kind="stable").reset_index(drop=True)
@@ -102,10 +124,14 @@ def classify(rate: float) -> str:
 
 def bkt_update(mastery: float, correct: bool, guess: float, slip: float, learn: float) -> float:
     """The game's BKT update: Bayes on the answer, then learning, clamped as the game clamps."""
+    # A degenerate refit (guess or slip of 0) can make an answer impossible under
+    # the model; the estimate then stays as it was instead of dividing by zero.
     if correct:
-        posterior = mastery * (1 - slip) / (mastery * (1 - slip) + (1 - mastery) * guess)
+        evidence = mastery * (1 - slip) + (1 - mastery) * guess
+        posterior = mastery * (1 - slip) / evidence if evidence > 0 else mastery
     else:
-        posterior = mastery * slip / (mastery * slip + (1 - mastery) * (1 - guess))
+        evidence = mastery * slip + (1 - mastery) * (1 - guess)
+        posterior = mastery * slip / evidence if evidence > 0 else mastery
     return min(CLAMP[1], max(CLAMP[0], posterior + (1 - posterior) * learn))
 
 
